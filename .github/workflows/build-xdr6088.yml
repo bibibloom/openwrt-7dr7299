@@ -24,9 +24,19 @@ jobs:
           android: true
           dotnet: true
           haskell: true
-          large-packages: true
+          large-packages: false
           docker-images: true
           swap-storage: false
+
+      - name: Restore Ubuntu apt sources
+        run: |
+          sudo tee /etc/apt/sources.list > /dev/null <<'EOF'
+          deb http://archive.ubuntu.com/ubuntu noble main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-updates main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-security main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-backports main restricted universe multiverse
+          EOF
+          sudo apt-get update -y
 
       - name: Install build dependencies
         run: curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh | sudo bash
