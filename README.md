@@ -52,3 +52,13 @@ bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
 ```
 
 6.12 产物在 `bin/targets/mediatek/filogic/`。Release 附带软件包清单、构建配置信息和 SHA‑256 校验值，便于比对不同次构建。
+
+## 本分支定制：6.12 精简版（kmod-dummy）
+
+本分支在 6.12 配方基础上做了以下调整，可直接在本仓库 Actions 页面手动运行 **Build TP-Link 7DR7299 6.12 (kmod-dummy, no extra plugins)**：
+
+- 移除内置插件：PassWall（含 Xray、Geodata）、SmartDNS、DDNS-Go、UPnP、DiskMan、Samba4。
+- 保留依赖：`dnsmasq-full`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-tun`、`kmod-nft-fullcone`、USB 3.0 / 存储 / ext4/exfat/ntfs3/vfat、`block-mount`、`e2fsprogs`、`fdisk`、`lsblk`、`blkid` 等；其中 `kmod-tun` 仍可后续安装 EasyTier。
+- 编译进 `kmod-dummy`（Dummy 网络设备，`CONFIG_DUMMY`），并在校验脚本中强制检查其存在于镜像清单。
+- 默认后台地址改为 `http://192.168.6.1`（首次登录 root / 空密码，接 WAN 前请设置密码）。
+- 工作流默认只上传 Actions Artifact，不发布公开 Release（可在触发时打开 `publish_release`）。
