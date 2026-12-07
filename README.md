@@ -1,64 +1,70 @@
-# TP-Link TL-7DR7299 v1 固件
+# XDR6088 237 风格闭源固件构建包
 
-适用于 **TP-Link TL-7DR7299 硬件 v1**，保留 MediaTek MT7992 闭源 Wi‑Fi 驱动。日常使用选 **6.6**。已有第三方 U‑Boot、能够恢复固件并愿意验证网口和无线，再考虑 **6.12 预览版**。
+## 已确认的信息
 
-## 选哪个版本
+| 项目 | 值 |
+| --- | --- |
+| 源码 | `https://github.com/padavanonly/immortalwrt-mt798x-24.10` |
+| 分支 | `openwrt-24.10-6.6`（源码最新 6.6 内核分支） |
+| 源码提交 | `ec9ef10efc65da1e6d1de4e2c043c0e13d08eed8`（2026-07-23） |
+| 内核 | Linux `6.6.133`（`include/kernel-6.6`） |
+| 目标设备 | `mediatek/filogic/tplink_tl-xdr6088` |
+| 无线驱动 | MTK 闭源 `mt_wifi`（沿用 237 分支） |
+| 分区 | TP 原厂分区：`bl2/config/factory/reserved/fip/ubi`，`ubi` 从 `0x580000` 开始，大小 `0x7800000`（120 MiB） |
+| 镜像格式 | `sysupgrade-tar`（解包为 `kernel`、`root`、`CONTROL` 三个文件），无需第三方 U-Boot |
+| kmod-dummy | 已在 `.config` 中显式启用 `CONFIG_PACKAGE_kmod-dummy=y`；该源码 `target/linux/mediatek/Makefile` 的 `DEFAULT_PACKAGES` 也默认包含 `kmod-dummy` |
 
-| 版本 | 适合谁 | 无线与网络 | 下载 |
-| --- | --- | --- | --- |
-| **Linux 6.6.94 · 日用版** | 首次安装本项目固件，或用作家里唯一一台主路由 | ImmortalWrt 24.10 系列，MT7992 闭源驱动，RTL837x 使用 swconfig | [6.6 日用版 · 60.38 MiB](https://github.com/FROZENJJ/openwrt-7dr7299/releases/tag/6.6.94-vantage-no-docker-20261124) |
-| **Linux 6.12.116 · 预览版** | 想测试 25.12 软件环境或 DSA 网口配置，有条件恢复 6.6 | ImmortalWrt 25.12-SNAPSHOT，MT7992 闭源驱动，RTL837x 使用 DSA | [6.12 预览版 · 55.24 MiB](https://github.com/FROZENJJ/openwrt-7dr7299/releases/tag/6.12.116-vantage-no-docker-preview-20261124) |
+## 插件基准：1206 精简版
 
-表中体积为 sysupgrade 镜像大小。6.12 沿用该机型的 NAND 分区和无线校准位置，已完成构建及镜像校验。启动、WAN/LAN、SFP、Wi‑Fi 和硬件转发仍待真机验证，因此以 GitHub **Pre-release** 发布。
+按 237 的 1206 精简版思路：**只集成常见依赖、kmod 和 ksmbd，可选插件留给用户在线自装**。
 
-## 下载和升级
+- 全面关闭可选 LuCI 插件（OpenClash、ZeroTier、TurboACC、UPnP、EqoS、WrtBWMon、SSR-Plus、passwall 等全部不选）。
+- 仅保留闭源驱动配置必需的 `luci-app-mtwifi-cfg` 和中文语言包。
+- 显式加入 `kmod-dummy`（你特别要求），以及 `ksmbd-server`、`autoksmbd`、`kmod-fs-ksmbd`、`kmod-fs-smbfs-common`、常见 USB/文件系统 kmod。
+- 源码自带的 `DEFAULT_PACKAGES` 中的基础网络/防火墙/LuCI 核心包保持不变。
 
-1. 看机身标签，确认型号是 **TL-7DR7299 v1**，并确认已装与该机型匹配的第三方 U‑Boot。原厂固件需要先走对应的过渡和引导安装流程。 [7DR7299 刷机教程](https://mao.fan/article/582)
-2. 在选定版本的 **Assets** 中下载文件名包含 `tplink_tl-7dr7299-v1` 且以 `squashfs-sysupgrade.itb` 结尾的镜像，用同页 `sha256sums` 核对。Windows 可运行 `Get-FileHash .\文件名 -Algorithm SHA256`。
-3. 备份当前配置和可用固件，通过网线进入 LuCI 的「系统 → 备份与升级」上传镜像。**在 6.6 和 6.12 间切换时取消保留配置**，刷好后重新配置 WAN、VLAN 和 Wi‑Fi。遇到机型或镜像校验失败时停止升级。
-4. 干净启动后从 LAN 打开 `http://10.0.1.1`，用户名为 `root`。本页链接的 6.6 日用版初始密码为 `password`，登录后立即更改。6.12 预览版首次登录使用空密码，接上 WAN 前在 LuCI 设置密码。
+显式选中的包见 `slim-package-selection.txt`。
 
-`initramfs-recovery.itb` 用于具备相应功能的第三方 U‑Boot 启动恢复系统，具体入口以所装 U‑Boot 为准。日常升级用 `squashfs-sysupgrade.itb`，预览测试前确认能进入恢复界面并备好 6.6 镜像。项目按 **128 MiB NAND、119.5 MiB UBI** 布局构建，发布时限制 sysupgrade 镜像不超过 **96 MiB**。
+## GitHub Actions 云端编译
 
-## 后台和插件
+1. 新建一个空仓库（建议私有），例如 `xdr6088-build`。
+2. 生成本仓库的 Personal Access Token（fine-grained 或 classic 均可），需要：
+   - `Contents: read/write`
+   - `Workflows: read/write`
+   - `Actions: read/write`
+3. 将本目录内容推送到该仓库的 `main` 分支。
+4. 在仓库 Actions 页面手动运行 `Build XDR6088 237-style 6.6 firmware`，或推送配置文件自动触发。
+5. 构建完成后从 Artifacts 下载 `xdr6088-1206-slim-kmod-dummy`。
 
-- 两个版本的无 Docker 配方均包含 Vantage 主题、中文状态仪表盘、计划任务和内核参数页面。可在「系统 → 语言和界面」切换 Bootstrap。两版也内置 PassWall（Xray）、SmartDNS、DDNS‑Go、UPnP、DiskMan 和 Samba4。
-- 在「服务 → FastNet」启动内网测速，网页默认地址为 `http://10.0.1.1:3200/webui/`。用 FastNet 比较局域网吞吐，用无线状态页的 RSSI（dBm）比较信号强度。
-- 两版均预留同批编译的 `kmod-tun`，EasyTier 可另外安装。核对 IPK 依赖和 `/overlay` 可用空间后，在 LuCI 的软件包页面先上传 `easytier`，再上传 `luci-app-easytier`。 [EasyTier 官方 LuCI 下载](https://github.com/EasyTier/luci-app-easytier/releases)
-- **6.6** 使用 `opkg` 和 ImmortalWrt 24.10 用户态软件源。**6.12** 保留 `opkg`，可以逐包安装依赖匹配的 `aarch64_cortex-a53` 或 `all` IPK。Kiddin9 25.12 有对应架构的包，当前索引没提供 `Packages.sig`，预览版默认未启用该源。普通 LuCI 插件也要核对依赖，内核模块只能用本固件同次编译的包。 [Kiddin9 25.12 软件包目录](https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/kiddin9/)
+> 注意：不要泄露令牌。建议为这个专用仓库生成最小权限令牌。
 
-## 自行编译
+## 本地 Ubuntu 编译
 
-- **6.6**　Fork 本仓库，在自己的 Actions 页面手动运行 `Build TP-Link 7DR7299 No-Docker (USB Docker Kernel Ready)`。源码来自 [padavanonly 的 6.6 分支](https://github.com/padavanonly/immortalwrt-mt798x-6.6/tree/mt798x-mt799x-6.6-mtwifi)。
-- **6.12**　使用 Ubuntu 或 WSL2 的 Linux 文件系统，把本仓库与 OpenWrt 源码分别存放。进入固定提交的底座源码目录，依次执行下面的命令。 [6.12 Wi‑Fi 7 底座](https://github.com/chasey-dev/immortalwrt-mt798x-rebase/tree/dca94685cd73309b9902b1976aab4b2deccf86eb) · [TL-7DR7299 v1 板级移植](https://github.com/coolsnowwolf/lede/commit/1d585dc90248b09ff61358e504edf2a302d3493a)
+```bash
+sudo apt update -y && sudo apt full-upgrade -y
+curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh | sudo bash
 
-```sh
-# 在两个工作目录的共同父目录执行
-git clone https://github.com/FROZENJJ/openwrt-7dr7299.git firmware-7dr7299
-git init openwrt-6.12
-git -C openwrt-6.12 fetch --depth=1 \
-  https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git \
-  dca94685cd73309b9902b1976aab4b2deccf86eb
-git -C openwrt-6.12 checkout --detach FETCH_HEAD
-cd openwrt-6.12
-bash ../firmware-7dr7299/scripts/diy-part1.sh
+git clone --depth=1 --filter=blob:none \
+  --branch openwrt-24.10-6.6 \
+  https://github.com/padavanonly/immortalwrt-mt798x-24.10.git source
+
+cp xdr6088-237-6.6.config source/.config
+cd source
 ./scripts/feeds update -a
 ./scripts/feeds install -a
-bash ../firmware-7dr7299/scripts/prepare-6.12.sh
 make defconfig
-make download -j8
-make -j6
-bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
+make -j$(nproc)
 ```
 
-6.12 产物在 `bin/targets/mediatek/filogic/`。Release 附带软件包清单、构建配置信息和 SHA‑256 校验值，便于比对不同次构建。
+产物位于：
 
-## 本分支定制：6.12 精简版（kmod-dummy）
+`source/bin/targets/mediatek/filogic/immortalwrt-mediatek-filogic-tplink_tl-xdr6088-squashfs-sysupgrade.bin`
 
-本分支在 6.12 配方基础上做了以下调整，可直接在本仓库 Actions 页面手动运行 **Build TP-Link 7DR7299 6.12 (kmod-dummy, no extra plugins)**：
+## 刷机说明（TP 原厂分区，不使用第三方 U-Boot）
 
-- 移除内置插件：PassWall（含 Xray、Geodata）、SmartDNS、DDNS-Go、UPnP、DiskMan、Samba4。
-- 保留依赖：`dnsmasq-full`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-tun`、`kmod-nft-fullcone`、USB 3.0 / 存储 / ext4/exfat/ntfs3/vfat、`block-mount`、`e2fsprogs`、`fdisk`、`lsblk`、`blkid` 等；其中 `kmod-tun` 仍可后续安装 EasyTier。
-- 编译进 `kmod-dummy`（Dummy 网络设备，`CONFIG_DUMMY`），并在校验脚本中强制检查其存在于镜像清单。
-- 默认后台地址改为 `http://192.168.6.1`（首次登录 root / 空密码，接 WAN 前请设置密码）。
-- 工作流默认只上传 Actions Artifact，不发布公开 Release（可在触发时打开 `publish_release`）。
+1. 从 TP-Link 官方恢复模式刷入对应 TP 官方固件，再进入 debug 固件。
+2. 用 debug 固件刷入一个**官方分区布局**的 OpenWrt/ImmortalWrt（例如 23.05.x 或 24.10.x 官方 filogic 镜像，注意不是 `ubootmod` 变体）。
+3. 在该 OpenWrt/ImmortalWrt 的“备份/升级”页面**不保留配置**刷入本固件解包后的 `kernel`/`root`（即 sysupgrade tar 内三个文件），或直接上传本 `.bin`（sysupgrade-tar）。
+4. 不要从 ImmortalWrt 官方 24.10.x（大分区/ubootmod）直接通刷；237 固件与官方 24.10.x 分区不同，直接刷会出现升级后版本不变或无法获取 IP。若已刷错，长按复位键进入 TP 官方恢复模式（电脑设 `192.168.1.x`）用 TFTP 救回。
+
+默认 IP：`192.168.6.1`，用户名 `root`，密码为空。

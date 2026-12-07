@@ -1,0 +1,71 @@
+name: Build XDR6088 237-style 6.6 firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master, xdr6088-build ]
+    paths:
+      - 'xdr6088-237-6.6.config'
+      - '.github/workflows/build-xdr6088.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build files
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install build dependencies
+        run: curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh | sudo bash
+
+      - name: Clone 237 source (openwrt-24.10-6.6)
+        run: |
+          git clone --depth=1 --filter=blob:none \
+            --branch openwrt-24.10-6.6 \
+            https://github.com/padavanonly/immortalwrt-mt798x-24.10.git \
+            source
+          cd source
+          git log -1 --format='%H %ad %s' --date=iso
+
+      - name: Install config and feeds
+        run: |
+          cp "$GITHUB_WORKSPACE/xdr6088-237-6.6.config" source/.config
+          cd source
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          make defconfig
+          grep -E 'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088=y|CONFIG_PACKAGE_kmod-dummy=y' .config
+
+      - name: Build firmware
+        run: |
+          cd source
+          make -j$(nproc) V=s
+
+      - name: Show image info
+        run: |
+          cd source
+          ls -lh bin/targets/mediatek/filogic/ | grep -i xdr6088 || true
+          cat bin/targets/mediatek/filogic/*.manifest 2>/dev/null | head -40 || true
+
+      - name: Upload XDR6088 image
+        uses: actions/upload-artifact@v4
+        with:
+          name: xdr6088-1206-slim-kmod-dummy
+          path: |
+            source/bin/targets/mediatek/filogic/*xdr6088*.bin
+            source/bin/targets/mediatek/filogic/*xdr6088*.manifest
+          if-no-files-found: error
+          retention-days: 30
