@@ -1,0 +1,135 @@
+name: Build TP-Link 7DR7299 6.12 (kmod-dummy, no extra plugins)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: '默认后台管理 IP'
+        required: false
+        default: '192.168.6.1'
+      release_tag:
+        description: 'Release 标签（仅在 publish_release 为 true 时使用）'
+        required: false
+        default: '6.12-kmod-dummy-clean-19216861'
+      publish_release:
+        description: '是否同时发布公开 Release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  BASE_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+  BASE_REV: dca94685cd73309b9902b1976aab4b2deccf86eb
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout firmware recipes
+        uses: actions/checkout@v4
+        with:
+          path: firmware-7dr7299
+
+      - name: Free up runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Clone pinned 6.12 Wi-Fi 7 base tree
+        run: |
+          git init openwrt-6.12
+          git -C openwrt-6.12 fetch --depth=1 "$BASE_REPO" "$BASE_REV"
+          git -C openwrt-6.12 checkout --detach FETCH_HEAD
+          git -C openwrt-6.12 log -1 --oneline
+
+      - name: Apply recipes (feeds, board port, packages, default IP)
+        working-directory: openwrt-6.12
+        env:
+          LAN_IP: ${{ inputs.lan_ip || '192.168.6.1' }}
+        run: |
+          bash ../firmware-7dr7299/scripts/diy-part1.sh
+          ./scripts/feeds update -a || ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          bash ../firmware-7dr7299/scripts/prepare-6.12.sh
+          make defconfig
+          echo "=== key .config entries ==="
+          grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
+
+      - name: Download source packages
+        working-directory: openwrt-6.12
+        run: |
+          make download -j8 || make download -j1
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: openwrt-6.12
+        run: |
+          echo "Compiling with $(nproc) threads..."
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Verify image, manifest and default IP
+        working-directory: openwrt-6.12
+        run: |
+          bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
+          uci_defaults=files/etc/uci-defaults/99-7dr7299-settings
+          grep -q "ipaddr='${{ inputs.lan_ip || '192.168.6.1' }}/24'" "$uci_defaults"
+          grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
+          echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
+
+      - name: Organize output firmware
+        id: organize
+        working-directory: openwrt-6.12
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/release_files"
+          find bin/targets/mediatek/filogic -maxdepth 1 -type f \
+            \( -name '*7dr7299*.itb' -o -name '*7dr7299*.manifest' \
+               -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
+          ls -lh "$GITHUB_WORKSPACE/release_files/"
+          echo "tag=${{ inputs.release_tag || '6.12-kmod-dummy-clean-19216861' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7dr7299-6.12-kmod-dummy-firmware
+          path: release_files/
+          retention-days: 30
+
+      - name: Publish GitHub Release (optional)
+        if: ${{ inputs.publish_release }}
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.organize.outputs.tag }}
+          name: "TL-7DR7299 6.12 精简版 (kmod-dummy, ${{ inputs.lan_ip || '192.168.6.1' }})"
+          body: |
+            - 内核：Linux 6.12，ImmortalWrt 25.12-SNAPSHOT 底座，MT7992 闭源 Wi-Fi
+            - 默认后台：`http://${{ inputs.lan_ip || '192.168.6.1' }}`（root，空密码）
+            - 已移除：PassWall/Xray、SmartDNS、DDNS-Go、UPnP、DiskMan、Samba4
+            - 保留依赖：dnsmasq-full、kmod-nft-tproxy/socket、kmod-tun、USB/文件系统等
+            - 已编译进：kmod-dummy（Dummy 网络设备）
+            - 校验：verify-firmware.sh 6.12 通过
+          files: release_files/*

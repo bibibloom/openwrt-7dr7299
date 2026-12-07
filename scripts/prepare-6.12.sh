@@ -10,6 +10,7 @@ old_board_source=30fbc1d6deba23c0e850185021e9ee42214925eb
 old_upstream=https://raw.githubusercontent.com/padavanonly/immortalwrt-mt798x-6.6
 soc=target/linux/mediatek
 board=tplink,tl-7dr7299-v1
+lan_ip="${LAN_IP:-192.168.6.1}"
 
 if [[ $(git rev-parse HEAD) != "$base" ]]; then
   echo "Run this script from the pinned 25.12 Wi-Fi 7 source tree ($base)" >&2
@@ -79,12 +80,18 @@ insert_before(
 insert_before(board_files / "lib/upgrade/platform.sh", group, f"\t{board}|\\\n", count=2)
 PY
 
+# Default LAN address (also patch config_generate so the fallback matches).
+if [[ -f package/base-files/files/bin/config_generate ]]; then
+  sed -i -e "s/192\.168\.[0-9]\+\.1/${lan_ip}/g" -e "s/10\.0\.1\.1/${lan_ip}/g" \
+    package/base-files/files/bin/config_generate
+fi
+
 # Avoid setting a shared root password in the public preview image.
 mkdir -p files/etc/uci-defaults
-cat > files/etc/uci-defaults/99-7dr7299-settings <<'EOF'
+cat > files/etc/uci-defaults/99-7dr7299-settings <<EOF
 #!/bin/sh
 uci -q delete network.lan.ipaddr
-uci add_list network.lan.ipaddr='10.0.1.1/24'
+uci add_list network.lan.ipaddr='${lan_ip}/24'
 uci commit network
 uci set luci.main.lang='zh_cn'
 uci set luci.main.mediaurlbase='/luci-static/vantage'
@@ -92,6 +99,7 @@ uci commit luci
 exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/99-7dr7299-settings
+echo "Default LAN IP configured as ${lan_ip}"
 
 # The public 25.12 distribution feeds use APK. This build ships IPK
 # for selected user-installed packages and uses no foreign binary feeds.

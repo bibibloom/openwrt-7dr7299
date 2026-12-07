@@ -16,8 +16,14 @@ case "$version" in
   6.6) subtarget=filogic_a73 ;;
   6.12)
     subtarget=filogic
-    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile opkg)
+    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile opkg kmod-dummy)
     forbidden+='|kmod-mt7996e|kmod-mt7992-firmware|kmod-switch-rtl837x|swconfig|apk[^ ]*|dockerd|docker|docker-compose|luci-app-dockerman'
+    # 用户要求移除的插件（依赖类包如 dnsmasq-full / kmod-nft-tproxy / kmod-tun 不在禁用列表）
+    forbidden+='|luci-app-passwall|luci-i18n-passwall[^ ]*|xray-core|v2ray-geodata'
+    forbidden+='|smartdns|luci-app-smartdns|luci-i18n-smartdns[^ ]*'
+    forbidden+='|ddns-go|luci-app-ddns-go|luci-i18n-ddns-go[^ ]*'
+    forbidden+='|luci-app-upnp|luci-i18n-upnp[^ ]*|miniupnpd'
+    forbidden+='|luci-app-diskman|luci-i18n-diskman[^ ]*|luci-app-samba4|luci-i18n-samba4[^ ]*|samba4-libs'
     ;;
   *) echo "Unsupported firmware series: $version" >&2; exit 1 ;;
 esac
