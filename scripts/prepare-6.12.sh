@@ -102,9 +102,23 @@ chmod 0755 files/etc/uci-defaults/99-7dr7299-settings
 echo "Default LAN IP configured as ${lan_ip}"
 
 # The public 25.12 distribution feeds use APK. This build ships IPK
-# for selected user-installed packages and uses no foreign binary feeds.
+# for selected user-installed packages. Kiddin9 25.12 provides matching
+# aarch64_cortex-a53 IPKs but no Packages.sig, so signature checking is
+# disabled globally and the feed is enabled out of the box.
 install -d files/etc/opkg
-printf '%s\n' '# Install compatible IPK packages individually.' > files/etc/opkg/distfeeds.conf
+cat > files/etc/opkg/distfeeds.conf <<'EOF'
+src/gz kiddin9_base https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/base
+src/gz kiddin9_packages https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/packages
+src/gz kiddin9_luci https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/luci
+src/gz kiddin9_kiddin9 https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/kiddin9
+EOF
+# files/ overrides anything shipped by packages; drop global signature check.
+cat > files/etc/opkg.conf <<'EOF'
+dest root /
+dest ram /tmp
+lists_dir ext /var/opkg-lists
+option overlay_root /overlay
+EOF
 
 # Keep the upstream radio profile options together with the shared app selection.
 profile=defconfig/low-mem-512m/mt7988-mt7992-be7200.config
