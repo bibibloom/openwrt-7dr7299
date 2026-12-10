@@ -101,24 +101,42 @@ EOF
 chmod 0755 files/etc/uci-defaults/99-7dr7299-settings
 echo "Default LAN IP configured as ${lan_ip}"
 
-# The public 25.12 distribution feeds use APK. This build ships IPK
-# for selected user-installed packages. Kiddin9 25.12 provides matching
-# aarch64_cortex-a53 IPKs but no Packages.sig, so signature checking is
-# disabled globally and the feed is enabled out of the box.
-install -d files/etc/opkg
-cat > files/etc/opkg/distfeeds.conf <<'EOF'
-src/gz kiddin9_base https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/base
-src/gz kiddin9_packages https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/packages
-src/gz kiddin9_luci https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/luci
-src/gz kiddin9_kiddin9 https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/kiddin9
+# Use the native APK feeds plus the nikki APK feed.
+# This build is based on ImmortalWrt 25.12-SNAPSHOT, so use the ImmortalWrt
+# 25.12.1 APK feeds whose signing key is shipped by the openwrt-keyring package
+# (immortalwrt/keyring) built into the image. Package versions there match this
+# base. Add the nikki feed for nikki/mihomo; its key is installed below.
+# Note: kmod-* packages live in the target-specific feed whose vermagic must
+# match this kernel; all needed kmods are built into the image, so no targets
+# feed is listed here (external kmods cannot be installed anyway).
+IW_APK="https://downloads.immortalwrt.org/releases/25.12.1"
+NIKKI_APK="https://nikkinikki.pages.dev/openwrt-25.12/aarch64_cortex-a53/nikki"
+
+install -d files/etc/apk/repositories.d files/etc/apk/keys
+# Clear the build-generated feed list (points at snapshot feeds not matching
+# this release) and put all feeds in customfeeds.list, which base-files never
+# generates and the user can freely edit later.
+: > files/etc/apk/repositories.d/distfeeds.list
+cat > files/etc/apk/repositories.d/customfeeds.list <<EOF
+${IW_APK}/packages/aarch64_cortex-a53/base/packages.adb
+${IW_APK}/packages/aarch64_cortex-a53/packages/packages.adb
+${IW_APK}/packages/aarch64_cortex-a53/luci/packages.adb
+${IW_APK}/packages/aarch64_cortex-a53/routing/packages.adb
+${IW_APK}/packages/aarch64_cortex-a53/telephony/packages.adb
+${NIKKI_APK}/packages.adb
 EOF
-# files/ overrides anything shipped by packages; drop global signature check.
-cat > files/etc/opkg.conf <<'EOF'
-dest root /
-dest ram /tmp
-lists_dir ext /var/opkg-lists
-option overlay_root /overlay
+# nikki feed public key (https://nikkinikki.pages.dev/public-key.pem),
+# named nikki.pem as required by nikki's own feed.sh.
+cat > files/etc/apk/keys/nikki.pem <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETOwt83tzTFqyvjwimjuuvslR40t6
+XnROMwxZsC0iQAr2hHjuXX8qyhf5WaD2Hd897+Gc1/+4W4DMqroNp5w2Dg==
+-----END PUBLIC KEY-----
 EOF
+chmod 0644 files/etc/apk/keys/nikki.pem
+# Keep the custom key across sysupgrade.
+install -d files/lib/upgrade/keep.d
+printf '%s\n' /etc/apk/keys/nikki.pem > files/lib/upgrade/keep.d/apkkeys
 
 # Keep the upstream radio profile options together with the shared app selection.
 profile=defconfig/low-mem-512m/mt7988-mt7992-be7200.config
