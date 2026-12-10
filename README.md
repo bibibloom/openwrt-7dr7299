@@ -62,4 +62,5 @@ bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
 - 编译进 `kmod-dummy`（Dummy 网络设备，`CONFIG_DUMMY`），并在校验脚本中强制检查其存在于镜像清单。
 - 默认后台地址改为 `http://192.168.6.1`（首次登录 root / 空密码，接 WAN 前请设置密码）。
 - 工作流默认只上传 Actions Artifact，不发布公开 Release（可在触发时打开 `publish_release`）。
-- 为方便安装 nikki / mihomo，内置了 Kiddin9 25.12 的四个 ipk 源并关闭全局签名校验（`Packages.sig` 缺失）；同时预编译 `kmod-inet-diag`、`ip-full`、`yq`。刷机后运行 `opkg update && opkg install nikki luci-app-nikki mihomo-meta` 即可。注意 nikki 官方一键脚本请求的是已失效的 apk 路径，请勿使用。
+- 为方便安装 nikki / mihomo，内置了 Kiddin9 25.12 的四个 ipk 源并关闭全局签名校验（`Packages.sig` 缺失）；内核模块 `kmod-inet-diag` 必须随固件同批编译，用户态依赖 `ip-full`、`yq` 改为安装 nikki 时由软件源自动拉取。刷机后运行 `opkg update && opkg install nikki luci-app-nikki mihomo-meta` 即可。注意 nikki 官方一键脚本请求的是已失效的 apk 路径，请勿使用。
+- 进一步精简：移除可后装的 FastNet / LinkEase 全家桶（`fastnet`、`luci-app-fastnet`、`luci-lib-linkeaseauth`、`linkease-app-entry`）、`ttyd` 网页终端、Vantage 主题，默认主题换回 OpenWrt 自带 `luci-theme-bootstrap`。这些插件均可日后从软件源安装。
