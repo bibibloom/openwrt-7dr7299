@@ -36,6 +36,14 @@ sed 's/\r$//' "$project/patches/6.12/rtl837x-phylink-get-state.patch" \
   > package/kernel/rtl837x-dsa/patches/002-phylink-get-state.patch
 fetch_file "$old_upstream" "$old_board_source" package/kernel/rtl8261d/Makefile
 
+# Silence the MT7992 closed driver's "frame len check error" kern.err spam:
+# move the MTK OUI check ahead of the strict DABS length check so non-MTK
+# vendor action frames are dropped silently (see patches/mtwifi/).
+install -d package/mtk/drivers/mt_wifi7/patches
+sed 's/\r$//' \
+  "$project/patches/mtwifi/fix-qos-peer-vendor-spec-action-frame-check.patch" \
+  > package/mtk/drivers/mt_wifi7/patches/027-fix-qos-peer-vendor-spec-action-frame-check.patch
+
 BOARD="$board" SOC="$soc" python3 - <<'PY'
 import os
 from pathlib import Path
