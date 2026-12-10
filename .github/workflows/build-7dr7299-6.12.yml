@@ -75,7 +75,7 @@ jobs:
           bash ../firmware-7dr7299/scripts/prepare-6.12.sh
           make defconfig
           echo "=== key .config entries ==="
-          grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
+          grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_USE_APK|CONFIG_PACKAGE_apk|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
 
       - name: Download source packages
         working-directory: openwrt-6.12
@@ -90,15 +90,8 @@ jobs:
           echo "Compiling with $(nproc) threads..."
           make -j$(nproc) || make -j1 V=s
 
-      - name: Verify image, manifest and default IP
-        working-directory: openwrt-6.12
-        run: |
-          bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
-          uci_defaults=files/etc/uci-defaults/99-7dr7299-settings
-          grep -q "ipaddr='${{ inputs.lan_ip || '192.168.6.1' }}/24'" "$uci_defaults"
-          grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
-          echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
-
+      # Run before verification so a broken verifier can never cost us the
+      # already-compiled image (the previous run failed only on a bad apk name).
       - name: Organize output firmware
         id: organize
         working-directory: openwrt-6.12
@@ -110,6 +103,9 @@ jobs:
             -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
           ls -lh "$GITHUB_WORKSPACE/release_files/"
           echo "tag=${{ inputs.release_tag || '6.12-kmod-dummy-clean-19216861' }}" >> "$GITHUB_OUTPUT"
+          echo "=== apk/keyring packages in manifest ==="
+          grep -E '^(apk(-openssl|-mbedtls)?|openwrt-keyring|opkg[^ ]*) - ' \
+            bin/targets/mediatek/filogic/*-tplink_tl-7dr7299-v1-squashfs-sysupgrade.manifest || true
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
@@ -117,6 +113,16 @@ jobs:
           name: 7dr7299-6.12-kmod-dummy-firmware
           path: release_files/
           retention-days: 30
+          if-no-files-found: error
+
+      - name: Verify image, manifest and default IP
+        working-directory: openwrt-6.12
+        run: |
+          bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
+          uci_defaults=files/etc/uci-defaults/99-7dr7299-settings
+          grep -q "ipaddr='${{ inputs.lan_ip || '192.168.6.1' }}/24'" "$uci_defaults"
+          grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
+          echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
 
       - name: Publish GitHub Release (optional)
         if: ${{ inputs.publish_release }}
@@ -128,6 +134,7 @@ jobs:
           body: |
             - 内核：Linux 6.12，ImmortalWrt 25.12-SNAPSHOT 底座，MT7992 闭源 Wi-Fi
             - 默认后台：`http://${{ inputs.lan_ip || '192.168.6.1' }}`（root，空密码）
+            - 软件源：25.12 原生 APK 源（ImmortalWrt 官方 + nikki），已内置签名公钥
             - 已移除：PassWall/Xray、SmartDNS、DDNS-Go、UPnP、DiskMan、Samba4
             - 保留依赖：dnsmasq-full、kmod-nft-tproxy/socket、kmod-tun、USB/文件系统等
             - 已编译进：kmod-dummy（Dummy 网络设备）
