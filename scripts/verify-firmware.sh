@@ -14,7 +14,9 @@ case "$version" in
   6.6) subtarget=filogic_a73 ;;
   6.12)
     subtarget=filogic
-    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile apk openwrt-keyring kmod-dummy kmod-inet-diag luci-theme-bootstrap)
+    # apk-tools ships as a variant package (apk-openssl / apk-mbedtls), both
+    # PROVIDES:=apk. Check it separately below instead of an exact "apk" name.
+    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile openwrt-keyring kmod-dummy kmod-inet-diag luci-theme-bootstrap)
     forbidden+='|kmod-mt7996e|kmod-mt7992-firmware|kmod-switch-rtl837x|swconfig|opkg[^ ]*|dockerd|docker|docker-compose|luci-app-dockerman'
     # 用户要求移除的插件（依赖类包如 dnsmasq-full / kmod-nft-tproxy / kmod-tun 不在禁用列表）
     forbidden+='|luci-app-passwall|luci-i18n-passwall[^ ]*|xray-core|v2ray-geodata'
@@ -58,6 +60,13 @@ for package in "${required[@]}"; do
     exit 1
   fi
 done
+
+# APK package manager is installed as a variant (apk-openssl by default when
+# USE_APK=y, apk-mbedtls otherwise); both PROVIDES:=apk. Accept any of them.
+if [[ "$version" == 6.12 ]] && ! grep -Eq '^apk(-openssl|-mbedtls)? - ' "$manifest"; then
+  echo "::error::APK package manager (apk-openssl/apk-mbedtls) is missing from the 7DR7299 v1 image"
+  exit 1
+fi
 
 if grep -E "^($forbidden) - " "$manifest"; then
   echo "::error::Unexpected packages in the $version image"
