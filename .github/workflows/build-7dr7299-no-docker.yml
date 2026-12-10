@@ -61,6 +61,13 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
 
+      - name: Fix mtwifi QoS Peer_Vendor_Spec_Action frame len check log spam
+        working-directory: openwrt
+        run: |
+          install -d package/mtk/drivers/mt_wifi7/patches
+          sed 's/\r$//' "$GITHUB_WORKSPACE/patches/mtwifi/fix-qos-peer-vendor-spec-action-frame-check.patch" \
+            > package/mtk/drivers/mt_wifi7/patches/973-fix-qos-peer-vendor-spec-action-frame-check.patch
+
       - name: Update and install feeds
         working-directory: openwrt
         run: |
