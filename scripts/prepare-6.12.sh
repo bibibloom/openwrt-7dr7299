@@ -94,7 +94,7 @@ uci -q delete network.lan.ipaddr
 uci add_list network.lan.ipaddr='${lan_ip}/24'
 uci commit network
 uci set luci.main.lang='zh_cn'
-uci set luci.main.mediaurlbase='/luci-static/vantage'
+uci set luci.main.mediaurlbase='/luci-static/bootstrap'
 uci commit luci
 exit 0
 EOF
