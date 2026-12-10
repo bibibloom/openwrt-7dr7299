@@ -7,8 +7,6 @@ max_bytes=$((96 * 1024 * 1024))
 device=tplink_tl-7dr7299-v1
 version=${1:-6.6}
 required=(kmod-mt_wifi7 kmod-mt_hwifi kmod-mt7992 kmod-tun
-  luci-theme-vantage luci-app-vantage luci-i18n-vantage-zh-cn
-  luci-app-fastnet fastnet linkease-app-entry
   luci-app-crontab-wizard luci-app-sysctl)
 forbidden='easytier|easytier-noweb|luci-app-easytier|luci-i18n-easytier[^ ]*'
 
@@ -16,7 +14,7 @@ case "$version" in
   6.6) subtarget=filogic_a73 ;;
   6.12)
     subtarget=filogic
-    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile opkg kmod-dummy kmod-inet-diag ip-full yq)
+    required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile opkg kmod-dummy kmod-inet-diag luci-theme-bootstrap)
     forbidden+='|kmod-mt7996e|kmod-mt7992-firmware|kmod-switch-rtl837x|swconfig|apk[^ ]*|dockerd|docker|docker-compose|luci-app-dockerman'
     # 用户要求移除的插件（依赖类包如 dnsmasq-full / kmod-nft-tproxy / kmod-tun 不在禁用列表）
     forbidden+='|luci-app-passwall|luci-i18n-passwall[^ ]*|xray-core|v2ray-geodata'
@@ -24,6 +22,10 @@ case "$version" in
     forbidden+='|ddns-go|luci-app-ddns-go|luci-i18n-ddns-go[^ ]*'
     forbidden+='|luci-app-upnp|luci-i18n-upnp[^ ]*|miniupnpd'
     forbidden+='|luci-app-diskman|luci-i18n-diskman[^ ]*|luci-app-samba4|luci-i18n-samba4[^ ]*|samba4-libs'
+    # 用户要求改为后装/换主题：fastnet 全家桶、vantage 主题、ttyd、ip-full、yq、htop 之外的用户态依赖
+    forbidden+='|fastnet|luci-app-fastnet|luci-i18n-fastnet[^ ]*|luci-lib-linkeaseauth|linkease-app-entry'
+    forbidden+='|luci-theme-vantage|luci-app-vantage|luci-i18n-vantage[^ ]*|luci-theme-vantage-zh-cn'
+    forbidden+='|luci-app-ttyd|luci-i18n-ttyd[^ ]*|ttyd|ip-full|yq'
     ;;
   *) echo "Unsupported firmware series: $version" >&2; exit 1 ;;
 esac
