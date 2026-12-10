@@ -25,7 +25,7 @@
 - 两个版本的无 Docker 配方均包含 Vantage 主题、中文状态仪表盘、计划任务和内核参数页面。可在「系统 → 语言和界面」切换 Bootstrap。两版也内置 PassWall（Xray）、SmartDNS、DDNS‑Go、UPnP、DiskMan 和 Samba4。
 - 在「服务 → FastNet」启动内网测速，网页默认地址为 `http://10.0.1.1:3200/webui/`。用 FastNet 比较局域网吞吐，用无线状态页的 RSSI（dBm）比较信号强度。
 - 两版均预留同批编译的 `kmod-tun`，EasyTier 可另外安装。核对 IPK 依赖和 `/overlay` 可用空间后，在 LuCI 的软件包页面先上传 `easytier`，再上传 `luci-app-easytier`。 [EasyTier 官方 LuCI 下载](https://github.com/EasyTier/luci-app-easytier/releases)
-- **6.6** 使用 `opkg` 和 ImmortalWrt 24.10 用户态软件源。**6.12** 保留 `opkg`，可以逐包安装依赖匹配的 `aarch64_cortex-a53` 或 `all` IPK。Kiddin9 25.12 有对应架构的包，当前索引没提供 `Packages.sig`，预览版默认未启用该源。普通 LuCI 插件也要核对依赖，内核模块只能用本固件同次编译的包。 [Kiddin9 25.12 软件包目录](https://dl.openwrt.ai/releases/25.12/packages/aarch64_cortex-a53/kiddin9/)
+- **6.6** 使用 `opkg` 和 ImmortalWrt 24.10 用户态软件源。**6.12** 使用 OpenWrt 25.12 原生的 `apk` 包管理器，内置官方 OpenWrt 25.12.6 的 aarch64_cortex-a53 软件源（base / packages / luci / routing / telephony）和 nikki 的 APK 源，刷机后即可 `apk update && apk add ...`。普通 LuCI 插件也要核对依赖，内核模块只能用本固件同次编译的包（外部源的 kmod 因 vermagic 不匹配无法安装）。
 
 ## 自行编译
 
@@ -62,5 +62,5 @@ bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
 - 编译进 `kmod-dummy`（Dummy 网络设备，`CONFIG_DUMMY`），并在校验脚本中强制检查其存在于镜像清单。
 - 默认后台地址改为 `http://192.168.6.1`（首次登录 root / 空密码，接 WAN 前请设置密码）。
 - 工作流默认只上传 Actions Artifact，不发布公开 Release（可在触发时打开 `publish_release`）。
-- 为方便安装 nikki / mihomo，内置了 Kiddin9 25.12 的四个 ipk 源并关闭全局签名校验（`Packages.sig` 缺失）；内核模块 `kmod-inet-diag` 必须随固件同批编译，用户态依赖 `ip-full`、`yq` 改为安装 nikki 时由软件源自动拉取。刷机后运行 `opkg update && opkg install nikki luci-app-nikki mihomo-meta` 即可。注意 nikki 官方一键脚本请求的是已失效的 apk 路径，请勿使用。
+- 为方便安装 nikki / mihomo，6.12 固件切换为原生 `apk` 并内置官方 OpenWrt 25.12.6 源 + nikki APK 源（含 nikki 公钥 `/etc/apk/keys/nikki.pub`）。内核模块 `kmod-inet-diag` 必须随固件同批编译，用户态依赖 `ip-full`、`yq` 由 apk 在安装 nikki 时从官方源自动拉取。刷机后运行 `apk update && apk add nikki luci-app-nikki mihomo-meta` 即可。使用官方 apk 源后，原先 Kiddin9 ipk 源里 firewall4 声明对 iptables/ip6tables 的悬空依赖不再存在，该 `pkg_hash_check_unresolved` 报错随之消失。注意 nikki 旧的一键脚本请求的是已失效路径，请勿使用，直接 `apk add`。
 - 进一步精简：移除可后装的 FastNet / LinkEase 全家桶（`fastnet`、`luci-app-fastnet`、`luci-lib-linkeaseauth`、`linkease-app-entry`）、`ttyd` 网页终端、Vantage 主题，默认主题换回 OpenWrt 自带 `luci-theme-bootstrap`。这些插件均可日后从软件源安装。
