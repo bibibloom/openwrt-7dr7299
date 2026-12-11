@@ -73,7 +73,29 @@ jobs:
         run: |
           bash ../firmware-7dr7299/scripts/diy-part1.sh
           ./scripts/feeds update -a || ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          # feeds install -a returns nonzero whenever ANY feed package fails to
+          # link, even ones this image never selects (upstream feed drift: base
+          # feeds track branch tips). Install feed-by-feed to name the offender
+          # but keep going; correctness is enforced below by asserting that the
+          # critical packages actually landed, and later steps verify the image.
+          feeds_rc=0
+          for f in $(./scripts/feeds list); do
+            if ! ./scripts/feeds install -p "$f" -a; then
+              feeds_rc=1
+              echo "::warning::feed '$f' did not install cleanly (unused package may have failed to link)"
+            fi
+          done
+          echo "feeds install finished with rc=$feeds_rc"
+          # Critical packages must exist before defconfig, otherwise defconfig
+          # would silently drop them from the image.
+          for p in package/feeds/luci/luci-base \
+                   package/feeds/luci/luci-mod-admin-full \
+                   package/feeds/luci/luci-compat \
+                   package/feeds/luci/luci-lib-jsonc \
+                   package/feeds/packages/curl; do
+            test -e "$p" || { echo "MISSING critical feed package: $p"; exit 1; }
+          done
+          echo "critical feed packages present"
           bash ../firmware-7dr7299/scripts/prepare-6.12.sh
           make defconfig
           echo "=== key .config entries ==="
