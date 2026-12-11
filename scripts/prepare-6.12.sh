@@ -36,6 +36,15 @@ sed 's/\r$//' "$project/patches/6.12/rtl837x-phylink-get-state.patch" \
   > package/kernel/rtl837x-dsa/patches/002-phylink-get-state.patch
 fetch_file "$old_upstream" "$old_board_source" package/kernel/rtl8261d/Makefile
 
+# V8-Lzma: switch the shared TP-Link 7DR image recipe from gzip to LZMA.
+# The 7DR7299 device inherits this recipe, so its FIT kernel node changes from
+# compression = "gzip" to compression = "lzma" without touching the DTS.
+if ! grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"; then
+  patch -p1 --forward < "$project/patches/6.12/v8-lzma-kernel-compression.patch"
+fi
+grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"
+grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
+
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
 # vendor action frames are dropped silently (see patches/mtwifi/).
@@ -52,6 +61,20 @@ for p in 028-fix-stale-tx-power-report.patch 029-fix-PeerProbeReqSanity.patch; d
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
+
+# V8: OpenAppFilter. Pin the upstream commit so rebuilds stay reproducible.
+# The source tree is needed for kmod-oaf, which is built into the image
+# (vermagic constraint). The userspace packages appfilter + luci-app-oaf are
+# selected as =m in .config: OpenWrt builds standalone .apk files for them but
+# does not install them into rootfs, and the workflow ships those .apk as
+# Release attachments. With no userspace plugin, oaf.ko stays unloaded at boot
+# and HNAT is not disabled until the user installs/enables OAF.
+oaf_rev=282ea051b10a4c0ffc67037d631793b655c50b9d
+if [[ ! -d package/OpenAppFilter/.git ]]; then
+  git clone --depth=1 https://github.com/destan19/OpenAppFilter.git package/OpenAppFilter
+fi
+git -C package/OpenAppFilter fetch --depth=1 origin "$oaf_rev"
+git -C package/OpenAppFilter checkout --detach FETCH_HEAD
 
 BOARD="$board" SOC="$soc" python3 - <<'PY'
 import os
@@ -128,6 +151,15 @@ fi
 exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/98-7dr7299-ipfull.sh
+
+# V8: OAF's userspace plugin (appfilter + luci-app-oaf) is now shipped as an
+# optional APK attachment instead of being built in. oaf.ko is compiled into
+# the kernel but is only modprobed by appfilter.init, so with the plugin absent
+# the module stays unloaded and MTK HNAT remains fully enabled. We therefore do
+# NOT force fwx.advanced.disable_hnat=1 here. Once the user installs OAF and
+# wants application filtering, they can enable it from the LuCI OAF page (or
+# set fwx.advanced.disable_hnat=1) — that trade-off is theirs to make.
+rm -f files/etc/uci-defaults/97-7dr7299-oaf.sh
 echo "Default LAN IP configured as ${lan_ip}"
 
 # Use the native APK feeds plus the nikki APK feed.
@@ -175,6 +207,7 @@ profile=defconfig/low-mem-512m/mt7988-mt7992-be7200.config
   awk '/^# +MTK SDK KMODS +#/{keep=1} keep && /^(CONFIG_|# CONFIG_)/' "$profile"
   sed -e 's/\r$//' -e '/^CONFIG_TARGET_/d' "$project/configs/7dr7299-no-docker.config"
   sed 's/\r$//' "$project/configs/7dr7299-6.12.config"
+  sed 's/\r$//' "$project/configs/7dr7299-v8-lzma.config"
 } | awk '
   /^(CONFIG_|# CONFIG_)/ {
     key = $0

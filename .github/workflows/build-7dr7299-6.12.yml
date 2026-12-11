@@ -1,6 +1,8 @@
 name: Build TP-Link 7DR7299 6.12 (kmod-dummy, no extra plugins)
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       lan_ip:
@@ -10,7 +12,7 @@ on:
       release_tag:
         description: 'Release 标签（仅在 publish_release 为 true 时使用）'
         required: false
-        default: '6.12-kmod-dummy-clean-19216861'
+        default: 'v8-lzma-btf-oaf-19216861'
       publish_release:
         description: '是否同时发布公开 Release'
         required: false
@@ -101,6 +103,13 @@ jobs:
             \( -name '*7dr7299*.itb' -o -name '*7dr7299*.manifest' \
                -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
             -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
+          # V8: appfilter + luci-app-oaf are =m packages: OpenWrt builds them as
+          # standalone .apk files but does NOT install them into the image. Ship
+          # them as OAF-plugin attachments for on-demand installation.
+          echo "=== OAF plugin APKs (=m build artifacts) ==="
+          find bin/packages -type f \( -name 'appfilter-*.apk' -o -name 'luci-app-oaf-*.apk' \) -print
+          find bin/packages -type f \( -name 'appfilter-*.apk' -o -name 'luci-app-oaf-*.apk' \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
           ls -lh "$GITHUB_WORKSPACE/release_files/"
           echo "tag=${{ inputs.release_tag || '6.12-kmod-dummy-clean-19216861' }}" >> "$GITHUB_OUTPUT"
           echo "=== apk/keyring packages in manifest ==="
@@ -110,7 +119,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 7dr7299-6.12-kmod-dummy-firmware
+          name: 7dr7299-v8-lzma-btf-oaf-firmware
           path: release_files/
           retention-days: 30
           if-no-files-found: error
@@ -124,19 +133,25 @@ jobs:
           grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
           echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
 
-      - name: Publish GitHub Release (optional)
-        if: ${{ inputs.publish_release }}
-        continue-on-error: true
+      - name: Verify V8-Lzma FIT, BTF, built-in kmod-oaf and OAF plugin APKs
+        working-directory: openwrt-6.12
+        run: |
+          image=$(echo bin/targets/mediatek/filogic/*-tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb)
+          manifest="${image%-squashfs-sysupgrade.itb}.manifest"
+          python3 ../firmware-7dr7299/scripts/verify-v8-lzma.py \
+            "$image" "$manifest" bin/targets/mediatek/filogic/config.buildinfo \
+            "$GITHUB_WORKSPACE/release_files"
+
+      - name: Publish V8-Lzma release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.organize.outputs.tag }}
-          name: "TL-7DR7299 6.12 精简版 (kmod-dummy, ${{ inputs.lan_ip || '192.168.6.1' }})"
+          tag_name: v8-lzma-btf-oaf-${{ github.run_number }}
+          name: "TL-7DR7299 V8-Lzma (LZMA + BTF + OAF)"
           body: |
-            - 内核：Linux 6.12，ImmortalWrt 25.12-SNAPSHOT 底座，MT7992 闭源 Wi-Fi
+            - 内核：Linux 6.12 + MT7992 闭源驱动，FIT kernel compression 改为 LZMA
+            - BTF：开启 CONFIG_KERNEL_DEBUG_INFO_BTF，供 honk / BPF CO-RE 使用
+            - OAF：固件内置 kmod-oaf（vermagic 匹配）；appfilter + luci-app-oaf 作为 apk 附件按需后装，不装则 HNAT 保持全速
             - 默认后台：`http://${{ inputs.lan_ip || '192.168.6.1' }}`（root，空密码）
-            - 软件源：25.12 原生 APK 源（ImmortalWrt 官方 + nikki），已内置签名公钥
-            - 已移除：PassWall/Xray、SmartDNS、DDNS-Go、UPnP、DiskMan、Samba4
-            - 保留依赖：dnsmasq-full、kmod-nft-tproxy/socket、kmod-tun、USB/文件系统等
-            - 已编译进：kmod-dummy（Dummy 网络设备）
-            - 校验：verify-firmware.sh 6.12 通过
+            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py 均通过
           files: release_files/*
+
