@@ -17,6 +17,8 @@ case "$version" in
     # apk-tools ships as a variant package (apk-openssl / apk-mbedtls), both
     # PROVIDES:=apk. Check it separately below instead of an exact "apk" name.
     required+=(kmod-dsa-rtl837x kmod-phy-rtl8261d kmod-sfp fitblk mtwifi-cfg-ucode wifi-profile openwrt-keyring kmod-dummy kmod-inet-diag luci-theme-bootstrap ip-full)
+    # VPN + NAS filesystem kmods built in (vermagic-bound, cannot be installed later).
+    required+=(kmod-wireguard wireguard-tools kmod-nft-compat kmod-fs-cifs kmod-fs-nfs kmod-fs-nfs-common kmod-fs-nfs-v3 kmod-fs-f2fs)
     forbidden+='|kmod-mt7996e|kmod-mt7992-firmware|kmod-switch-rtl837x|swconfig|opkg[^ ]*|dockerd|docker|docker-compose|luci-app-dockerman'
     # 用户要求移除的插件（依赖类包如 dnsmasq-full / kmod-nft-tproxy / kmod-tun 不在禁用列表）
     forbidden+='|luci-app-passwall|luci-i18n-passwall[^ ]*|xray-core|v2ray-geodata'
