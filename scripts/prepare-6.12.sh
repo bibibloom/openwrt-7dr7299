@@ -44,6 +44,15 @@ sed 's/\r$//' \
   "$project/patches/mtwifi/fix-qos-peer-vendor-spec-action-frame-check.patch" \
   > package/mtk/drivers/mt_wifi7/patches/027-fix-qos-peer-vendor-spec-action-frame-check.patch
 
+# Upstream chasey-dev fixes not present in the pinned 25.12-dev-wifi7 base:
+# - stale cached TX power after firmware reports a power reduction
+# - probe requests dropped when a client puts vendor IEs before the SSID IE
+# Both were verified to apply cleanly to mt7993_20250613-415824.
+for p in 028-fix-stale-tx-power-report.patch 029-fix-PeerProbeReqSanity.patch; do
+  sed 's/\r$//' "$project/patches/mtwifi/$p" \
+    > "package/mtk/drivers/mt_wifi7/patches/$p"
+done
+
 BOARD="$board" SOC="$soc" python3 - <<'PY'
 import os
 from pathlib import Path
@@ -107,6 +116,18 @@ uci commit luci
 exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/99-7dr7299-settings
+
+# The image ships ip-full (see configs/7dr7299-6.12.config). Drop a stale
+# ip-tiny left over from an earlier image: ip-tiny is iproute2's default
+# variant and conflicts with ip-full, which nikki/mihomo need.
+cat > files/etc/uci-defaults/98-7dr7299-ipfull.sh <<'EOF'
+#!/bin/sh
+if command -v apk >/dev/null 2>&1 && apk info -e ip-tiny >/dev/null 2>&1; then
+  apk del --force-broken-world ip-tiny >/dev/null 2>&1 || true
+fi
+exit 0
+EOF
+chmod 0755 files/etc/uci-defaults/98-7dr7299-ipfull.sh
 echo "Default LAN IP configured as ${lan_ip}"
 
 # Use the native APK feeds plus the nikki APK feed.
@@ -114,9 +135,10 @@ echo "Default LAN IP configured as ${lan_ip}"
 # 25.12.1 APK feeds whose signing key is shipped by the openwrt-keyring package
 # (immortalwrt/keyring) built into the image. Package versions there match this
 # base. Add the nikki feed for nikki/mihomo; its key is installed below.
-# Note: kmod-* packages live in the target-specific feed whose vermagic must
-# match this kernel; all needed kmods are built into the image, so no targets
-# feed is listed here (external kmods cannot be installed anyway).
+# The target-specific feed provides target-only libraries such as libatomic
+# (which satisfies libatomic1 needed by libgnutls / samba4). Add it so those
+# packages can be installed. Its kmod-* packages are built for the official
+# kernel and are NOT usable with this custom kernel (vermagic mismatch).
 IW_APK="https://downloads.immortalwrt.org/releases/25.12.1"
 NIKKI_APK="https://nikkinikki.pages.dev/openwrt-25.12/aarch64_cortex-a53/nikki"
 
@@ -131,6 +153,7 @@ ${IW_APK}/packages/aarch64_cortex-a53/packages/packages.adb
 ${IW_APK}/packages/aarch64_cortex-a53/luci/packages.adb
 ${IW_APK}/packages/aarch64_cortex-a53/routing/packages.adb
 ${IW_APK}/packages/aarch64_cortex-a53/telephony/packages.adb
+${IW_APK}/targets/mediatek/filogic/packages/packages.adb
 ${NIKKI_APK}/packages.adb
 EOF
 # nikki feed public key (https://nikkinikki.pages.dev/public-key.pem),
