@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 添加 PassWall 官方 feeds（packages 放前面优先索引）
-sed -i '/passwall/d' feeds.conf.default
-echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >> feeds.conf.default
-echo 'src-git passwall https://github.com/Openwrt-Passwall/openwrt-passwall.git;main' >> feeds.conf.default
+# V8 注：不再添加 PassWall feeds。固件自 V4 起明确不含 PassWall（config 与
+# 校验脚本均将其列为禁装项），此前用 `src-git ...;main` 跟随分支最新提交，
+# 2026-12-11 上游更新后 `feeds install -a` 在 passwall feed 上静默失败
+# （Actions run 48832094672）。移除后既消除该故障点，也缩短编译时间。
 
 # 仅导入需要的包，避免覆盖 24.10 的基础库及 LuCI feed。
 import_packages() (
