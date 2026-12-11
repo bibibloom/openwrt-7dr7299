@@ -20,7 +20,10 @@ fi
 fetch_file() {
   local source=$1 revision=$2 path=$3
   mkdir -p "$(dirname "$path")"
-  curl -fsSL --retry 3 "$source/$revision/$path" -o "$path.tmp"
+  # Explicit timeouts: without them a stalled connection hangs the whole
+  # build step silently (seen on run 48835587196).
+  curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 \
+    "$source/$revision/$path" -o "$path.tmp"
   mv "$path.tmp" "$path"
 }
 

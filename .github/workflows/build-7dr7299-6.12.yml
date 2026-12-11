@@ -70,8 +70,11 @@ jobs:
         working-directory: openwrt-6.12
         env:
           LAN_IP: ${{ inputs.lan_ip || '192.168.6.1' }}
+          GIT_TERMINAL_PROMPT: '0'
         run: |
+          echo "== stage 1/5: diy-part1 =="
           bash ../firmware-7dr7299/scripts/diy-part1.sh
+          echo "== stage 2/5: feeds update =="
           ./scripts/feeds update -a || ./scripts/feeds update -a
           # feeds install -a returns nonzero whenever ANY feed package fails to
           # link, even ones this image never selects (upstream feed drift: base
@@ -79,8 +82,10 @@ jobs:
           # but keep going; correctness is enforced below by asserting that the
           # critical packages actually landed, and later steps verify the image.
           feeds_rc=0
+          echo "== stage 3/5: feeds install =="
           for f in $(./scripts/feeds list); do
-            if ! ./scripts/feeds install -p "$f" -a; then
+            echo "-- feed $f --"
+            if ! timeout 600 ./scripts/feeds install -p "$f" -a; then
               feeds_rc=1
               echo "::warning::feed '$f' did not install cleanly (unused package may have failed to link)"
             fi
@@ -96,8 +101,10 @@ jobs:
             test -e "$p" || { echo "MISSING critical feed package: $p"; exit 1; }
           done
           echo "critical feed packages present"
-          bash ../firmware-7dr7299/scripts/prepare-6.12.sh
-          make defconfig
+          echo "== stage 4/5: prepare-6.12.sh =="
+          timeout 900 bash ../firmware-7dr7299/scripts/prepare-6.12.sh
+          echo "== stage 5/5: make defconfig =="
+          timeout 600 make defconfig
           echo "=== key .config entries ==="
           grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_USE_APK|CONFIG_PACKAGE_apk|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
 
