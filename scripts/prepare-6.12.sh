@@ -42,7 +42,10 @@ fetch_file "$old_upstream" "$old_board_source" package/kernel/rtl8261d/Makefile
 # V8-Lzma: switch the shared TP-Link 7DR image recipe from gzip to LZMA.
 # The 7DR7299 device inherits this recipe, so its FIT kernel node changes from
 # compression = "gzip" to compression = "lzma" without touching the DTS.
-if ! grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"; then
+# Guard on a marker unique to the tplink_tl-7dr-common recipe (the generic
+# 'KERNEL := kernel-bin | lzma' line already exists for other devices in the
+# lede base, so it cannot be used to detect whether the patch was applied).
+if ! grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"; then
   patch -p1 --forward < "$project/patches/6.12/v8-lzma-kernel-compression.patch"
 fi
 grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"
