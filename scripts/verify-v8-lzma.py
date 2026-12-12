@@ -85,6 +85,11 @@ def main():
         nargs="?",
         help="directory holding the on-demand OAF plugin .apk attachments",
     )
+    ap.add_argument(
+        "--no-lzma",
+        action="store_true",
+        help="verify the no-LZMA variant: expect stock gzip FIT kernel instead",
+    )
     args = ap.parse_args()
 
     failures = []
@@ -92,9 +97,12 @@ def main():
     total, nodes = parse_fit(image)
     kernel = nodes.get("//images/kernel-1", {})
     compression = text_prop(kernel.get("compression", b""))
+    expected_compression = "gzip" if args.no_lzma else "lzma"
     print(f"FIT kernel compression: {compression}")
-    if compression != "lzma":
-        failures.append(f"kernel compression is {compression!r}, expected 'lzma'")
+    if compression != expected_compression:
+        failures.append(
+            f"kernel compression is {compression!r}, expected {expected_compression!r}"
+        )
 
     payload_offset = total + int_prop(kernel["data-offset"])
     payload_size = int_prop(kernel["data-size"])
@@ -106,10 +114,13 @@ def main():
     if hashlib.sha1(payload).hexdigest() != sha1:
         failures.append("kernel FIT sha1 mismatch")
     try:
-        raw = lzma.decompress(payload)
-        print(f"LZMA kernel payload: {payload_size:,} B -> {len(raw):,} B raw")
-    except lzma.LZMAError as exc:
-        failures.append(f"kernel payload is not decodable LZMA: {exc}")
+        if args.no_lzma:
+            raw = zlib.decompress(payload, 16 + zlib.MAX_WBITS)
+        else:
+            raw = lzma.decompress(payload)
+        print(f"kernel payload: {payload_size:,} B -> {len(raw):,} B raw")
+    except (lzma.LZMAError, zlib.error) as exc:
+        failures.append(f"kernel payload is not decodable {expected_compression}: {exc}")
 
     manifest_lines = open(args.manifest, encoding="utf-8", errors="replace").read().splitlines()
     for package in REQUIRED_PACKAGES:
@@ -142,11 +153,13 @@ def main():
                 failures.append(f"missing plugin APK attachment for {package} (matched {pattern})")
 
     if failures:
-        print("\nV8-Lzma verification FAILED:")
+        print("\nFirmware verification FAILED:")
         for failure in failures:
             print(f"  - {failure}")
         return 1
-    print("\nV8-Lzma verification passed: LZMA FIT + BTF + built-in kmod-oaf + OAF plugin APKs")
+    variant = "gzip FIT + BTF + built-in kmod-oaf + OAF plugin APKs" if args.no_lzma \
+        else "LZMA FIT + BTF + built-in kmod-oaf + OAF plugin APKs"
+    print(f"\nFirmware verification passed: {variant}")
     return 0
 
 

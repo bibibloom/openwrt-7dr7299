@@ -45,11 +45,16 @@ fetch_file "$old_upstream" "$old_board_source" package/kernel/rtl8261d/Makefile
 # Guard on a marker unique to the tplink_tl-7dr-common recipe (the generic
 # 'KERNEL := kernel-bin | lzma' line already exists for other devices in the
 # lede base, so it cannot be used to detect whether the patch was applied).
-if ! grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"; then
-  patch -p1 --forward < "$project/patches/6.12/v8-lzma-kernel-compression.patch"
+# The BTF+OAF-only variant (V7 kernel, stock gzip FIT) builds with SKIP_LZMA=1.
+if [[ "${SKIP_LZMA:-0}" == 1 ]]; then
+  echo "SKIP_LZMA=1: keeping the stock gzip FIT kernel compression (V7 recipe)"
+else
+  if ! grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"; then
+    patch -p1 --forward < "$project/patches/6.12/v8-lzma-kernel-compression.patch"
+  fi
+  grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"
+  grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
 fi
-grep -q 'KERNEL := kernel-bin | lzma' "$soc/image/filogic.mk"
-grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
 
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
@@ -213,7 +218,9 @@ profile=defconfig/low-mem-512m/mt7988-mt7992-be7200.config
   awk '/^# +MTK SDK KMODS +#/{keep=1} keep && /^(CONFIG_|# CONFIG_)/' "$profile"
   sed -e 's/\r$//' -e '/^CONFIG_TARGET_/d' "$project/configs/7dr7299-no-docker.config"
   sed 's/\r$//' "$project/configs/7dr7299-6.12.config"
-  sed 's/\r$//' "$project/configs/7dr7299-v8-lzma.config"
+  # Config overlay is variant-selectable: the V8-Lzma build uses the default
+  # (v8-lzma), the BTF+OAF-only variant passes CONFIG_OVERLAY to pick its own.
+  sed 's/\r$//' "$project/${CONFIG_OVERLAY:-configs/7dr7299-v8-lzma.config}"
 } | awk '
   /^(CONFIG_|# CONFIG_)/ {
     key = $0
