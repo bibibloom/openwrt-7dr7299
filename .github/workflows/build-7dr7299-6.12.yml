@@ -1,8 +1,6 @@
 name: Build TP-Link 7DR7299 6.12 (kmod-dummy, no extra plugins)
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
     inputs:
       lan_ip:
