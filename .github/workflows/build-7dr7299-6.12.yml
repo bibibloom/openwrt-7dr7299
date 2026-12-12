@@ -105,7 +105,10 @@ jobs:
           done
           echo "critical feed packages present"
           echo "== stage 4/5: prepare-6.12.sh =="
-          timeout 900 bash ../firmware-7dr7299/scripts/prepare-6.12.sh
+          # bash -x: run 48916358857 died here silently in 0.7s; the trace will
+          # name the exact failing command.
+          timeout 900 bash -x ../firmware-7dr7299/scripts/prepare-6.12.sh \
+            || { echo "PREPARE-FAILED rc=$?"; exit 1; }
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
           echo "=== key .config entries ==="
