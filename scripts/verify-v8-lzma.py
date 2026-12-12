@@ -17,7 +17,12 @@ FORBIDDEN_PACKAGES = ("appfilter", "luci-app-oaf")
 # Optional APK attachments shipped alongside the firmware for on-demand install.
 REQUIRED_ATTACHMENTS = ("appfilter", "luci-app-oaf")
 REQUIRED_CONFIG = (
-    "CONFIG_KERNEL_DEBUG_INFO=y",
+    # NOTE: CONFIG_KERNEL_DEBUG_INFO=y is intentionally NOT required here.
+    # In kernel 6.12 DEBUG_INFO_BTF selects DEBUG_INFO implicitly, and OpenWrt
+    # does not record the implied KERNEL_ wrapper symbol in config.buildinfo
+    # (verified on run 48918619247: BTF=y, REDUCED cleared, BTF_MODULES=y all
+    # present while the plain DEBUG_INFO line is absent). Real BTF presence is
+    # proven by the .BTF magic scan on the decompressed kernel below.
     "CONFIG_KERNEL_DEBUG_INFO_BTF=y",
     "# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set",
     "CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y",
@@ -121,6 +126,22 @@ def main():
         print(f"kernel payload: {payload_size:,} B -> {len(raw):,} B raw")
     except (lzma.LZMAError, zlib.error) as exc:
         failures.append(f"kernel payload is not decodable {expected_compression}: {exc}")
+        raw = b""
+
+    # Prove BTF is really embedded: scan the decompressed kernel for the .BTF
+    # section header (magic 0xeB9F, version 1, header length 24).
+    btf_magic = b"\x9f\xeb"
+    found = False
+    pos = raw.find(btf_magic)
+    while pos >= 0:
+        if pos + 8 <= len(raw) and raw[pos + 2] == 1 and \
+                int.from_bytes(raw[pos + 4:pos + 8], "little") == 24:
+            found = True
+            break
+        pos = raw.find(btf_magic, pos + 1)
+    print(f"BTF section header in kernel image: {'OK' if found else 'NOT FOUND'}")
+    if not found:
+        failures.append("no BTF (.BTF magic 0xeB9F, v1, hdr_len 24) found in kernel image")
 
     manifest_lines = open(args.manifest, encoding="utf-8", errors="replace").read().splitlines()
     for package in REQUIRED_PACKAGES:
