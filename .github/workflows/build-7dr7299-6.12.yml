@@ -83,13 +83,16 @@ jobs:
           # critical packages actually landed, and later steps verify the image.
           feeds_rc=0
           echo "== stage 3/5: feeds install =="
-          for f in $(./scripts/feeds list); do
+          # Feed names come from feeds.conf.default (field 2 of src-* lines).
+          # NOTE: `scripts/feeds list` lists PACKAGES, not feeds — iterating it
+          # caused run 48879226973 to re-scan everything once per package.
+          while read -r f; do
             echo "-- feed $f --"
             if ! timeout 600 ./scripts/feeds install -p "$f" -a; then
               feeds_rc=1
               echo "::warning::feed '$f' did not install cleanly (unused package may have failed to link)"
             fi
-          done
+          done < <(awk '$1 ~ /^src-/ {print $2}' feeds.conf.default)
           echo "feeds install finished with rc=$feeds_rc"
           # Critical packages must exist before defconfig, otherwise defconfig
           # would silently drop them from the image.
