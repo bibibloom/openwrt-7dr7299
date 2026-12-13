@@ -70,6 +70,7 @@ jobs:
           LAN_IP: ${{ inputs.lan_ip || '192.168.6.1' }}
           GIT_TERMINAL_PROMPT: '0'
           CONFIG_OVERLAY: configs/7dr7299-v8-sqm.config
+          CFG_UCODE_DAT_FALLBACK: '1'
         run: |
           echo "== stage 1/5: diy-part1 =="
           bash ../firmware-7dr7299/scripts/diy-part1.sh
@@ -110,12 +111,6 @@ jobs:
             || { echo "PREPARE-FAILED rc=$?"; exit 1; }
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
-          # The cfg-ucode overlay needs wireless-tools; explicit selection can be
-          # silently dropped by defconfig (see CONFIG_KERNEL_DEBUG_INFO_REDUCED
-          # history), so assert it instead of failing 90 minutes later at
-          # package/install.
-          grep -q '^CONFIG_PACKAGE_wireless-tools=y' .config \
-            || { echo 'FAIL: wireless-tools not selected after defconfig'; exit 1; }
           echo "=== key .config entries ==="
           grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_USE_APK|CONFIG_PACKAGE_apk|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
 
@@ -181,6 +176,12 @@ jobs:
           grep -qx 'kmod-sched-cake - [0-9][0-9.]*-r[0-9]*' "$manifest" || { echo "FAIL: kmod-sched-cake missing from manifest"; exit 1; }
           grep -qx 'kmod-ipt-ipopt - [0-9][0-9.]*-r[0-9]*' "$manifest" || { echo "FAIL: kmod-ipt-ipopt missing from manifest"; exit 1; }
           grep -q 'luci-app-sqm' "$manifest" && { echo "FAIL: luci-app-sqm must not be built in"; exit 1; } || true
+          # Regression guard for run 49125889784: the upstream v3 cfg-ucode
+          # overlay broke WiFi; the pinned v4 package must stay in the image.
+          grep -qx 'mtwifi-cfg-ucode - 4-r1' "$manifest" \\
+            || { echo "FAIL: expected pinned mtwifi-cfg-ucode 4-r1 in manifest"; exit 1; }
+          grep -q '^wireless-tools - ' "$manifest" \\
+            && { echo 'FAIL: wireless-tools should not be needed by v4 cfg-ucode'; exit 1; } || true
           python3 ../firmware-7dr7299/scripts/verify-v8-lzma.py \
             "$image" "$manifest" bin/targets/mediatek/filogic/config.buildinfo \
             "$GITHUB_WORKSPACE/release_files"

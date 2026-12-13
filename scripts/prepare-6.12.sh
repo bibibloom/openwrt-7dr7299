@@ -73,26 +73,67 @@ for p in 028-fix-stale-tx-power-report.patch 029-fix-PeerProbeReqSanity.patch; d
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
 
-# mtwifi-cfg-ucode: overlay the whole package with the upstream tip state
-# (chasey-dev commit 936d690eafb7e97b3bf8a88aaf4c16c18ad5f6bd, 2026-12-07).
-# The tip brings: fail setup on DAT write errors (stops half-written DATs from
-# reloading mt_wifi — one root cause of "WiFi dies when switching region with
-# HNAT on"), quick settings applied via iwpriv without a full reload, iwpriv
-# run without a shell, and no wireless credentials in the logs. The pinned base
-# already contains cherry-picked versions of some of these (arriving via feed
-# merges), so per-commit patches do not apply; a whole-directory overlay is the
-# only faithful way to reproduce the upstream tip state of this package.
+# mtwifi-cfg-ucode: keep the pinned package (v4, mt799x/MLO aware) by default.
+# DO NOT replace it with the upstream mt798x v3 tree: run 49125889784 proved
+# that whole-directory overlay breaks WiFi on this board (mtwifi-cfg-ucode
+# went 4-r1 -> 3-r1 and the local hostapd/MLO integration was dropped).
+# The upstream "quick settings via iwpriv" fix belongs to the v3 code path and
+# has no equivalent in v4; v4 already avoids whole-card reloads here.
 cfg_dir=package/mtk/applications/mtwifi-cfg-ucode
-while IFS= read -r rel; do
-  [[ -n $rel ]] && rm -f "$cfg_dir/$rel"
-done < "$project/overlay/mtwifi-cfg-ucode.stale-files"
-cp -a "$project/overlay/mtwifi-cfg-ucode/." "$cfg_dir/"
-# Post-overlay assertions: the new quick-settings module must be present and
-# the Makefile must carry the wireless-tools dependency added upstream.
-test -f "$cfg_dir/files/usr/share/ucode/mtwifi/quick_settings.uc"
-grep -q 'quick_settings' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
-grep -q 'wireless-tools' "$cfg_dir/Makefile"
-test ! -e "$cfg_dir/files/usr/share/schema/mtwifi/wpad-overlay.json"
+if [[ "${CFG_UCODE_UPSTREAM_OVERLAY:-0}" == 1 ]]; then
+  echo "WARNING: upstream v3 cfg-ucode overlay enabled (known to break 7DR7299 WiFi)"
+  while IFS= read -r rel; do
+    [[ -n $rel ]] && rm -f "$cfg_dir/$rel"
+  done < "$project/overlay/mtwifi-cfg-ucode.stale-files"
+  cp -a "$project/overlay/mtwifi-cfg-ucode/." "$cfg_dir/"
+  test -f "$cfg_dir/files/usr/share/ucode/mtwifi/quick_settings.uc"
+  grep -q 'quick_settings' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
+elif [[ "${CFG_UCODE_DAT_FALLBACK:-0}" == 1 ]]; then
+  # Minimal port of the upstream "DAT write failure" fix into v4's own setup():
+  # if merge/commit fails, restore the vifs we took down instead of leaving
+  # the radio configured from a half-written profile. Idempotent.
+  python3 - "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = """\tctx.merge(dat_update.values);
+\tctx.commit();
+\tctx.close();
+\tsystem("sync");
+
+\tif (!cur_vif_inited)
+\t\tdriver.init_main_vif(cur_dev.main_ifname);
+
+\treturn true;
+"""
+new = """\t// Upstream fix: a failed DAT write must not leave the vifs down with a
+\t// half-written profile. Bring them back on the existing DAT and report
+\t// the failure to netifd instead of returning success.
+\tlet saved = ctx.merge(dat_update.values) && ctx.commit();
+\tctx.close();
+\tsystem("sync");
+
+\tif (!saved) {
+\t\tlog.error(`[Main] Could not save wireless profile ${cur_dev.profile_path}; restoring vifs with existing DAT`);
+\t\tfor (let vif in vifs) driver.ifup(vif);
+\t}
+
+\tif (!cur_vif_inited)
+\t\tdriver.init_main_vif(cur_dev.main_ifname);
+
+\treturn saved;
+"""
+if new in s:
+    pass
+elif old not in s:
+    raise SystemExit("v4 config.uc DAT commit block not found - refusing to patch")
+else:
+    p.write_text(s.replace(old, new, 1))
+PY
+  grep -q 'Could not save wireless profile' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
+else
+  echo "Keeping pinned mtwifi-cfg-ucode v4 (known-good WiFi scripts)"
+fi
 
 # V8: OpenAppFilter. Pin the upstream commit so rebuilds stay reproducible.
 # The source tree is needed for kmod-oaf, which is built into the image
