@@ -178,10 +178,8 @@ jobs:
           grep -q 'luci-app-sqm' "$manifest" && { echo "FAIL: luci-app-sqm must not be built in"; exit 1; } || true
           # Regression guard for run 49125889784: the upstream v3 cfg-ucode
           # overlay broke WiFi; the pinned v4 package must stay in the image.
-          grep -qx 'mtwifi-cfg-ucode - 4-r1' "$manifest" \\
-            || { echo "FAIL: expected pinned mtwifi-cfg-ucode 4-r1 in manifest"; exit 1; }
-          grep -q '^wireless-tools - ' "$manifest" \\
-            && { echo 'FAIL: wireless-tools should not be needed by v4 cfg-ucode'; exit 1; } || true
+          grep -qx 'mtwifi-cfg-ucode - 4-r1' "$manifest" || { echo "FAIL: expected pinned mtwifi-cfg-ucode 4-r1 in manifest"; exit 1; }
+          if grep -q '^wireless-tools - ' "$manifest"; then echo 'FAIL: wireless-tools should not be needed by v4 cfg-ucode'; exit 1; fi
           python3 ../firmware-7dr7299/scripts/verify-v8-lzma.py \
             "$image" "$manifest" bin/targets/mediatek/filogic/config.buildinfo \
             "$GITHUB_WORKSPACE/release_files"
