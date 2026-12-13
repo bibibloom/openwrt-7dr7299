@@ -110,6 +110,12 @@ jobs:
             || { echo "PREPARE-FAILED rc=$?"; exit 1; }
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
+          # The cfg-ucode overlay needs wireless-tools; explicit selection can be
+          # silently dropped by defconfig (see CONFIG_KERNEL_DEBUG_INFO_REDUCED
+          # history), so assert it instead of failing 90 minutes later at
+          # package/install.
+          grep -q '^CONFIG_PACKAGE_wireless-tools=y' .config \
+            || { echo 'FAIL: wireless-tools not selected after defconfig'; exit 1; }
           echo "=== key .config entries ==="
           grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_USE_APK|CONFIG_PACKAGE_apk|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
 
