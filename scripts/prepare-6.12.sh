@@ -73,6 +73,27 @@ for p in 028-fix-stale-tx-power-report.patch 029-fix-PeerProbeReqSanity.patch; d
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
 
+# mtwifi-cfg-ucode: overlay the whole package with the upstream tip state
+# (chasey-dev commit 936d690eafb7e97b3bf8a88aaf4c16c18ad5f6bd, 2026-12-07).
+# The tip brings: fail setup on DAT write errors (stops half-written DATs from
+# reloading mt_wifi — one root cause of "WiFi dies when switching region with
+# HNAT on"), quick settings applied via iwpriv without a full reload, iwpriv
+# run without a shell, and no wireless credentials in the logs. The pinned base
+# already contains cherry-picked versions of some of these (arriving via feed
+# merges), so per-commit patches do not apply; a whole-directory overlay is the
+# only faithful way to reproduce the upstream tip state of this package.
+cfg_dir=package/mtk/applications/mtwifi-cfg-ucode
+while IFS= read -r rel; do
+  [[ -n $rel ]] && rm -f "$cfg_dir/$rel"
+done < "$project/overlay/mtwifi-cfg-ucode.stale-files"
+cp -a "$project/overlay/mtwifi-cfg-ucode/." "$cfg_dir/"
+# Post-overlay assertions: the new quick-settings module must be present and
+# the Makefile must carry the wireless-tools dependency added upstream.
+test -f "$cfg_dir/files/usr/share/ucode/mtwifi/quick_settings.uc"
+grep -q 'quick_settings' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
+grep -q 'wireless-tools' "$cfg_dir/Makefile"
+test ! -e "$cfg_dir/files/usr/share/schema/mtwifi/wpad-overlay.json"
+
 # V8: OpenAppFilter. Pin the upstream commit so rebuilds stay reproducible.
 # The source tree is needed for kmod-oaf, which is built into the image
 # (vermagic constraint). The userspace packages appfilter + luci-app-oaf are
