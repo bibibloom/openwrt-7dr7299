@@ -213,6 +213,32 @@ exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/99-7dr7299-settings
 
+# V9: preconfigure a reachable NTP server. A freshly flashed image has no RTC
+# battery, so its clock starts at build/epoch time; apk then rejects HTTPS feeds
+# with "certificate is not yet valid" (apk update exit 7). The stock pool.ntp.org
+# servers are often unreachable from CN, so pin aliyun + cloudflare and make sure
+# sysntpd is enabled. UDP/123 needs no certificate, so the clock converges on
+# first boot before the user installs packages.
+cat > files/etc/uci-defaults/96-7dr7299-ntp-feed.sh <<'EOF'
+#!/bin/sh
+uci -q delete system.ntp.server
+uci add_list system.ntp.server='ntp.aliyun.com'
+uci add_list system.ntp.server='time.cloudflare.com'
+uci set system.ntp.enabled='1'
+uci commit system
+
+# Preconfigure the daeuniverse apk feed for honk userspace. Path is hardcoded
+# to 25.12: DISTRIB_RELEASE is 25.12-SNAPSHOT and `cut -d. -f1-2` yields the
+# wrong 25.12-SNAPSHOT (404). Only the packages feed is added; the daeuniverse
+# kmods feed is NOT used because its vermagic does not match this kernel.
+mkdir -p /etc/apk/repositories.d /etc/apk/keys
+cat > /etc/apk/repositories.d/daeuniverse.list <<'FEED'
+@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/aarch64_cortex-a53/packages.adb
+FEED
+exit 0
+EOF
+chmod 0755 files/etc/uci-defaults/96-7dr7299-ntp-feed.sh
+
 # The image ships ip-full (see configs/7dr7299-6.12.config). Drop a stale
 # ip-tiny left over from an earlier image: ip-tiny is iproute2's default
 # variant and conflicts with ip-full, which nikki/mihomo need.
@@ -270,9 +296,19 @@ XnROMwxZsC0iQAr2hHjuXX8qyhf5WaD2Hd897+Gc1/+4W4DMqroNp5w2Dg==
 -----END PUBLIC KEY-----
 EOF
 chmod 0644 files/etc/apk/keys/nikki.pem
-# Keep the custom key across sysupgrade.
+# V9: daeuniverse feed public key (https://openwrt.daeuniverse.org/public-key.pem)
+# needed to verify honk userspace packages installed from that feed.
+cat > files/etc/apk/keys/daeuniverse.pem <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERf20tmNBwLDuBwz+xqRCdbC2ZaRb
+NFtMWyDs1/vKUNWxLZ0gfHU0jxR9TV8vs6dGFXaoMeOBxD4S5ZYCYpMicQ==
+-----END PUBLIC KEY-----
+EOF
+chmod 0644 files/etc/apk/keys/daeuniverse.pem
+# Keep the custom keys across sysupgrade.
 install -d files/lib/upgrade/keep.d
 printf '%s\n' /etc/apk/keys/nikki.pem > files/lib/upgrade/keep.d/apkkeys
+printf '%s\n' /etc/apk/keys/daeuniverse.pem >> files/lib/upgrade/keep.d/apkkeys
 
 # Keep the upstream radio profile options together with the shared app selection.
 profile=defconfig/low-mem-512m/mt7988-mt7992-be7200.config
