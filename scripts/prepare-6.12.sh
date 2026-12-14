@@ -239,6 +239,31 @@ exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/96-7dr7299-ntp-feed.sh
 
+# V9: offline first-boot clock floor. NTP needs a network route, but a fresh
+# flash with no WAN yet still has to pass apk's HTTPS certificate checks. Bake
+# the build time into an early init script: if the RTC-less board boots with a
+# clock behind the image build time, lift it to that floor. The build time is
+# always after every signing key's notBefore, so TLS validation succeeds even
+# fully offline; NTP/browser sync then corrects it to the real time once WAN is
+# up. START=01 runs before network/apk. Writing each boot (not just firstboot)
+# also covers a power cycle before WAN was ever configured.
+build_epoch=$(date -u +%s)
+build_stamp=$(date -u '+%Y-%m-%d %H:%M:%S')
+cat > files/etc/init.d/95-7dr7299-clock-floor <<EOF
+#!/bin/sh /etc/rc.common
+START=01
+STOP=99
+start() {
+  now=\$(date -u +%s)
+  if [ "\$now" -lt "$build_epoch" ]; then
+    logger -t clock-floor "RTC-less clock \$now < $build_epoch; setting to build time $build_stamp UTC"
+    date -u -s "$build_stamp" >/dev/null 2>&1 || date -s "$build_stamp" >/dev/null 2>&1 || true
+  fi
+}
+EOF
+chmod 0755 files/etc/init.d/95-7dr7299-clock-floor
+grep -q "START=01" files/etc/init.d/95-7dr7299-clock-floor
+
 # The image ships ip-full (see configs/7dr7299-6.12.config). Drop a stale
 # ip-tiny left over from an earlier image: ip-tiny is iproute2's default
 # variant and conflicts with ip-full, which nikki/mihomo need.
