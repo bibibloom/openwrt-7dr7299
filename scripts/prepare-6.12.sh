@@ -249,6 +249,9 @@ chmod 0755 files/etc/uci-defaults/96-7dr7299-ntp-feed.sh
 # also covers a power cycle before WAN was ever configured.
 build_epoch=$(date -u +%s)
 build_stamp=$(date -u '+%Y-%m-%d %H:%M:%S')
+# OpenWrt only executes /etc/init.d scripts that have an /etc/rc.d/S* symlink;
+# writing the script alone (run 49204876749) leaves the floor inert.
+install -d files/etc/init.d files/etc/rc.d
 cat > files/etc/init.d/95-7dr7299-clock-floor <<EOF
 #!/bin/sh /etc/rc.common
 START=01
@@ -263,6 +266,8 @@ start() {
 EOF
 chmod 0755 files/etc/init.d/95-7dr7299-clock-floor
 grep -q "START=01" files/etc/init.d/95-7dr7299-clock-floor
+ln -sfn ../init.d/95-7dr7299-clock-floor files/etc/rc.d/S0195-7dr7299-clock-floor
+test -L files/etc/rc.d/S0195-7dr7299-clock-floor
 
 # The image ships ip-full (see configs/7dr7299-6.12.config). Drop a stale
 # ip-tiny left over from an earlier image: ip-tiny is iproute2's default

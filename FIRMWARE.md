@@ -54,7 +54,7 @@
 
 刷机后路由器无 RTC 电池、时钟会停在编译时刻；**首次启动、WAN 还没联网**时无法用 NTP，但 apk 的 HTTPS 证书校验又要求时间正确。V9 已按三层处理：
 
-1. **开机自动兜底（无需联网、无需操作）**：`/etc/init.d/95-7dr7299-clock-floor`（`START=01`，早于 network/apk）在开机时把落后于固件编译时刻的时钟抬到该时刻。编译时刻一定晚于所有签名证书的生效时间，因此离线状态下 `apk update` 不再报 `certificate is not yet valid`。
+1. **开机自动兜底（无需联网、无需操作）**：`/etc/init.d/95-7dr7299-clock-floor`（`START=01`，通过 `/etc/rc.d/S0195-7dr7299-clock-floor` 开机自启）在开机时把落后于固件编译时刻的时钟抬到该时刻。编译时刻一定晚于所有签名证书的生效时间，因此离线状态下 `apk update` 不再报 `certificate is not yet valid`。
 2. **浏览器同步（无需 WAN，只要能进后台）**：LuCI → 系统 → 系统 → 「时间同步」/本地时间处点 **「同步浏览器时间」**，浏览器会用你电脑的当前时间（电脑本身已联网校时）直接写入路由器，立刻得到精确到秒的正确时间。这是"路由还没联网但电脑能上网"时最准的办法。
 3. **NTP 自动校时（WAN 连通后）**：预置 `ntp.aliyun.com` / `time.cloudflare.com` 并启用 sysntpd，WAN 起来后 UDP/123 自动校正到真实时间并长期保持。
 

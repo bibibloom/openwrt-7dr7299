@@ -121,6 +121,9 @@ jobs:
             || { echo 'FAIL: clock floor init script missing'; exit 1; }
           grep -q 'START=01' files/etc/init.d/95-7dr7299-clock-floor \
             || { echo 'FAIL: clock floor must run before network/apk'; exit 1; }
+          # An /etc/init.d script without an /etc/rc.d/S* symlink never runs.
+          test -L files/etc/rc.d/S0195-7dr7299-clock-floor \
+            || { echo 'FAIL: clock floor not enabled at boot'; exit 1; }
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
           # Lesson: make defconfig silently drops some explicit =y selections.
