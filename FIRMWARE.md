@@ -8,7 +8,7 @@
 
 | 版本 | 内核压缩 | 大小 | 内含 vermagic kmod | 适用场景 |
 |---|---|---|---|---|
-| **V9**（本次新增） | LZMA + BTF | 构建中 | kmod-oaf、SQM 两件、honk 三件 | 需要 SQM 限速 + honk 透明代理，且要刷机后免配置直接装插件 |
+| **V9**（本次新增） | LZMA + BTF | 26.20 MB | kmod-oaf、SQM 两件、honk 三件 | 需要 SQM 限速 + honk 透明代理，且要刷机后免配置直接装插件 |
 | V8-SQM-v2 | LZMA + BTF | 26.18 MB | kmod-oaf、SQM 两件 | 只需要 SQM，不需要 honk；已知良好基线 |
 | V8-Lzma | LZMA + BTF | 26.15 MB | kmod-oaf | 只要 BTF + OAF，不要 SQM |
 | V7-BTF-OAF | gzip + BTF | 28.47 MB | kmod-oaf | 保留官方 gzip 内核，仅加 BTF + OAF |
@@ -17,6 +17,7 @@
 
 | 文件 | sha256 |
 |---|---|
+| `V9-BTF-OAF-SQM-Honk-tl-7dr7299-sysupgrade.itb` | `beba4a4a2ba6b7343a69342bcc74539da2f1cd1e1570fa2988b2b3731340174d` |
 | `V8-SQM-v2-BTF-OAF-tplink_tl-7dr7299-sysupgrade.itb` | `7b9b8e870ef9185c770120c0f6a6682f6c10e900236d2195d7b82b1e407a255e` |
 | `V8-SQM-BTF-OAF-tl-7dr7299-sysupgrade.itb`（v1，cfg-ucode 降级问题版，勿用） | `3ddfec4e87173e8233e21d80f3c44b90499e65df04cf112d7e2d95bfd3c3c100` |
 | `V8-Lzma-BTF-OAF-tplink_tl-7dr7299-v1-sysupgrade.itb` | `c8f38fdb60cf91c06d6dc71d9456e09ef10e97a273e38801b60dcbcbf42e5a60` |
