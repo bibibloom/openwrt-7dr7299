@@ -1,0 +1,35 @@
+From a25e85a78149c71d5406321271f1f41fb5ad517f Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 06:15:25 +0800
+Subject: [PATCH] 054-fix-sae-removable-call-tree-idioms (compile fix for run
+ 49641280916)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_auth.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index 5a11b86..bb8db2c 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -520,10 +520,14 @@ VOID ap_peer_deauth_action(
+ 			pEntry->del_reason = MTK_NL80211_VENDOR_DISC_STA_LEAVE_DEAUTH;
+ #endif
+ #ifdef DOT11_SAE_SUPPORT
+-			if (pEntry->wdev && pEntry->SecConfig.sae_authenticated &&
+-			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2))
+-				set_sae_instance_removable(&pAd->SaeCfg,
++			if (IS_AKM_WPA3PSK(pEntry->SecConfig.AKMMap) &&
++			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2)) {
++				struct __SAE_CFG *sae_cfg =
++					PD_GET_SAE_CFG_PTR(pAd->physical_dev);
++
++				set_sae_instance_removable(sae_cfg,
+ 					pEntry->wdev->bssid, Addr2);
++			}
+ #endif /* DOT11_SAE_SUPPORT */
+ 
+ 			MacTableDeleteEntry(pAd, Elem->Wcid, Addr2);
+-- 
+2.55.0.windows.3
+
