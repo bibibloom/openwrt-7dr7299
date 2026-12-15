@@ -1,0 +1,160 @@
+From 409a2f145c1a416aefda411569007fc959241d58 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:56:45 +0800
+Subject: [PATCH 17/22] 058-fix-gas-request-validation-and-peer-setup (adapted:
+ fixes missing Buf alloc in our tree too)
+
+---
+ mt_wifi/feature/hs_r2/gas.c | 66 ++++++++++++++++++++++---------------
+ 1 file changed, 39 insertions(+), 27 deletions(-)
+
+diff --git a/mt_wifi/feature/hs_r2/gas.c b/mt_wifi/feature/hs_r2/gas.c
+index d219436..9796094 100644
+--- a/mt_wifi/feature/hs_r2/gas.c
++++ b/mt_wifi/feature/hs_r2/gas.c
+@@ -492,14 +492,23 @@ VOID ReceiveGASInitReq(
+ 	BOOLEAN IsFound = FALSE;
+ 	PNET_DEV NetDev;
+ 
++	/* Category, action, dialog token, advertisement protocol and query length. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 9 || Elem->MsgLen > sizeof(Elem->Msg))
++		return;
++
+ 	MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO,
+ 		"Addr2 = "MACSTR", Dialog Token = %d\n",
+ 		MAC2STR(GASFrame->Hdr.Addr2), GASFrame->u.GAS_INIT_REQ.DialogToken);
+ 
++	Pos = GASFrame->u.GAS_INIT_REQ.Variable;
++	if (Pos[0] != IE_ADVERTISEMENT_PROTO ||
++	    Pos[1] > Elem->MsgLen - sizeof(HEADER_802_11) - 7)
++		return;
++
+ #ifdef DPP_SUPPORT
+-	if ((GASFrame->u.GAS_INIT_REQ.Variable[GAS_WFA_DPP_Length_Index] > GAS_WFA_DPP_Min_Length) &&
+-		NdisEqualMemory(&GASFrame->u.GAS_INIT_REQ.Variable[GAS_OUI_Index], DPP_OUI, OUI_LEN) &&
+-		GASFrame->u.GAS_INIT_REQ.Variable[GAS_WFA_DPP_Subtype_Index] == WFA_DPP_SUBTYPE) {
++	if (Pos[GAS_WFA_DPP_Length_Index] + 2 > GAS_WFA_DPP_Subtype_Index &&
++	    NdisEqualMemory(&Pos[GAS_OUI_Index], DPP_OUI, OUI_LEN) &&
++	    Pos[GAS_WFA_DPP_Subtype_Index] == WFA_DPP_SUBTYPE) {
+ 		if (pAd->bDppEnable) {
+ 			wext_send_dpp_action_frame(pAd, Elem->wdev, &Elem->Msg[10], Elem->Channel,
+ 						Elem->Msg, Elem->MsgLen, 1);
+@@ -516,23 +525,36 @@ VOID ReceiveGASInitReq(
+ 		pAd->bDppGasInitReqRecived = FALSE;
+ #endif /* DPP_SUPPORT */
+ 
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
+ 		/*
+ 		according to 802.11-2012, public action frame may have Wildcard BSSID in addr3,
+ 		use addr1(DA) for searching instead.
+ 		*/
+-		if (MAC_ADDR_EQUAL(GASFrame->Hdr.Addr1, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
++		if (pAd->ApCfg.MBSSID[APIndex].wdev.if_dev &&
++		    MAC_ADDR_EQUAL(GASFrame->Hdr.Addr1, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 			pGASCtrl = &pAd->ApCfg.MBSSID[APIndex].GASCtrl;
+ 			break;
+ 		}
+ 	}
+-	NetDev = pAd->ApCfg.MBSSID[APIndex].wdev.if_dev;
+ 
+ 	if (!pGASCtrl) {
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO,
+ 				 "Can not find Peer Control DA="MACSTR"\n", MAC2STR(GASFrame->Hdr.Addr1));
+ 		return;
+ 	}
++	NetDev = pAd->ApCfg.MBSSID[APIndex].wdev.if_dev;
++
++	/* Advertisement protocol IE must carry the WFA OUI and a 16-bit query len. */
++	if (Pos[1] != 2)
++		return;
++	NdisMoveMemory(&VarLen, Pos + 4, 2);
++	VarLen = le2cpu16(VarLen);
++	if (VarLen > Elem->MsgLen - sizeof(HEADER_802_11) - 9)
++		return;
++
++	os_alloc_mem(NULL, (UCHAR **)&Buf, sizeof(*Event) + VarLen);
++	if (!Buf)
++		return;
+ 
+ 	OS_SEM_LOCK(&pGASCtrl->GASPeerListLock);
+ 	DlListForEach(GASPeerEntry, &pGASCtrl->GASPeerList, GAS_PEER_ENTRY, List) {
+@@ -566,6 +588,7 @@ VOID ReceiveGASInitReq(
+ 	os_alloc_mem(NULL, (UCHAR **)&GASPeerEntry, sizeof(*GASPeerEntry));
+ 
+ 	if (!GASPeerEntry) {
++		os_free_mem(Buf);
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR, "Not available memory\n");
+ 		return;
+ 	}
+@@ -611,14 +634,6 @@ VOID ReceiveGASInitReq(
+ 	OS_SEM_LOCK(&pGASCtrl->GASPeerListLock);
+ 	DlListAddTail(&pGASCtrl->GASPeerList, &GASPeerEntry->List);
+ 	OS_SEM_UNLOCK(&pGASCtrl->GASPeerListLock);
+-	NdisMoveMemory(&VarLen, GASFrame->u.GAS_INIT_REQ.Variable + 4, 2);
+-	VarLen = le2cpu16(VarLen);
+-	os_alloc_mem(NULL, (UCHAR **)&Buf, sizeof(*Event) + VarLen);
+-
+-	if (!Buf) {
+-		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR, "Not available memory\n");
+-		goto error;
+-	}
+ 
+ 	NdisZeroMemory(Buf, sizeof(*Event) + VarLen);
+ 	Event = (GAS_EVENT_DATA *)Buf;
+@@ -630,15 +645,12 @@ VOID ReceiveGASInitReq(
+ 	Len += 2;
+ 	Event->u.PEER_GAS_REQ_DATA.DialogToken = GASFrame->u.GAS_INIT_REQ.DialogToken;
+ 	Len += 1;
+-	Pos = GASFrame->u.GAS_INIT_REQ.Variable + 3;
+-	Event->u.PEER_GAS_REQ_DATA.AdvertisementProID = *Pos;
+-	GASPeerEntry->AdvertisementProID = *Pos;
++	Event->u.PEER_GAS_REQ_DATA.AdvertisementProID = Pos[3];
++	GASPeerEntry->AdvertisementProID = Pos[3];
+ 	Len += 1;
+-	Pos++;
+-	NdisMoveMemory(&Event->u.PEER_GAS_REQ_DATA.QueryReqLen, Pos, 2);
+-	Event->u.PEER_GAS_REQ_DATA.QueryReqLen = le2cpu16(Event->u.PEER_GAS_REQ_DATA.QueryReqLen);
++	Event->u.PEER_GAS_REQ_DATA.QueryReqLen = VarLen;
+ 	Len += 2;
+-	Pos += 2;
++	Pos += 6;
+ 	if (Event->u.PEER_GAS_REQ_DATA.AdvertisementProID == ACCESS_NETWORK_QUERY_PROTOCOL &&
+ 		!pGASCtrl->ExternalANQPServerTest) {
+ 		/* Send anqp request indication to daemon */
+@@ -653,10 +665,6 @@ VOID ReceiveGASInitReq(
+ 	/* MlmeEnqueue(pAd, GAS_STATE_MACHINE, PEER_GAS_REQ, Len, Buf,0); */
+ 	/* RTMP_MLME_HANDLER(pAd); */
+ 	os_free_mem(Buf);
+-	return;
+-error:
+-	DlListDel(&GASPeerEntry->List);
+-	os_free_mem(GASPeerEntry);
+ }
+ 
+ VOID FreeGasPeerEntryTimers(IN GAS_PEER_ENTRY *GASPeerEntry)
+@@ -920,6 +928,9 @@ VOID ReceiveGASCBReq(
+ 	BOOLEAN IsGASCBReqMore = FALSE;
+ 	BOOLEAN IsFound = FALSE;
+ 
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 3)
++		return;
++
+ 	MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO,
+ 		"Addr2 = "MACSTR", Dialog Token = %d\n",
+ 		MAC2STR(GASFrame->Hdr.Addr2), GASFrame->u.GAS_CB_REQ.DialogToken);
+@@ -936,8 +947,9 @@ VOID ReceiveGASCBReq(
+ 	}
+ #endif /* DPP_SUPPORT */
+ 
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
+-		if (MAC_ADDR_EQUAL(GASFrame->Hdr.Addr1, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
++		if (pAd->ApCfg.MBSSID[APIndex].wdev.if_dev &&
++		    MAC_ADDR_EQUAL(GASFrame->Hdr.Addr1, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 			pGASCtrl = &pAd->ApCfg.MBSSID[APIndex].GASCtrl;
+ 			break;
+ 		}
+-- 
+2.55.0.windows.3
+

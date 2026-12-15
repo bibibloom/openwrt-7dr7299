@@ -1,0 +1,29 @@
+From 71233ad099b65543f0975cfd5564c3629aca345a Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:56:54 +0800
+Subject: [PATCH 18/22] 059-fix-gas-initial-response-size
+
+---
+ mt_wifi/feature/hs_r2/gas.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/mt_wifi/feature/hs_r2/gas.c b/mt_wifi/feature/hs_r2/gas.c
+index 9796094..9c640ec 100644
+--- a/mt_wifi/feature/hs_r2/gas.c
++++ b/mt_wifi/feature/hs_r2/gas.c
+@@ -259,10 +259,8 @@ VOID SendGASRsp(
+ 	if (bPeerFound == FALSE)
+ 		return;
+ 
+-	if (Event->u.GAS_RSP_DATA.AdvertisementProID == ACCESS_NETWORK_QUERY_PROTOCOL) {
+-		/* Advertisement protocol element + Query response length field */
+-		VarLen += 6;
+-	}
++	/* Advertisement protocol element + Query response length field */
++	VarLen += 6;
+ 
+ 	if (Event->EventType == GAS_RSP && Event->u.GAS_RSP_DATA.QueryRspLen > pGASCtrl->MMPDUSize) {
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_WARN, "Data is too big\n");
+-- 
+2.55.0.windows.3
+

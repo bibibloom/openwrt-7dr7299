@@ -1,0 +1,85 @@
+From 27b8f123b38cc2da5466bedfa1c2b818ad9e93f4 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:54:34 +0800
+Subject: [PATCH 14/22] 055-fix-sae-instance-cleanup
+
+---
+ mt_wifi/common/fsm/ap_mgmt_auth.c  |  6 ++++++
+ mt_wifi/common/security/wpa3/sae.c | 23 +++++++++++++++++++----
+ 2 files changed, 25 insertions(+), 4 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index 693adce..76e4ffb 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -430,6 +430,12 @@ VOID ap_peer_deauth_action(
+ 
+ 		{
+ 			/*
++#ifdef DOT11_SAE_SUPPORT
++			if (pEntry->wdev && pEntry->SecConfig.sae_authenticated &&
++			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2))
++				set_sae_instance_removable(&pAd->SaeCfg,
++					pEntry->wdev->bssid, Addr2);
++#endif /* DOT11_SAE_SUPPORT */
+ 				Add Hotspot2.0 Rlease 1 Prestested Code
+ 			*/
+ 			BSS_STRUCT	*pMbss = &pAd->ApCfg.MBSSID[pEntry->func_tb_idx];
+diff --git a/mt_wifi/common/security/wpa3/sae.c b/mt_wifi/common/security/wpa3/sae.c
+index a74e6f9..c10e9ab 100644
+--- a/mt_wifi/common/security/wpa3/sae.c
++++ b/mt_wifi/common/security/wpa3/sae.c
+@@ -821,6 +821,11 @@ VOID sae_auth_retransmit(
+ 	UCHAR ret;
+ 	MTWF_DBG(pAd, DBG_CAT_SEC, CATSEC_SAE, DBG_LVL_DEBUG, "\n");
+ 
++	if (pSaeIns->state == SAE_NOTHING) {
++		delete_sae_instance(pSaeIns);
++		return;
++	}
++
+ 	wdev = wdev_search_by_address(pAd, pSaeIns->own_mac);
+ 	if (sae_check_big_sync(pSaeIns)) /* ellis */ {
+ 		if (wdev)
+@@ -992,6 +997,9 @@ UCHAR sae_handle_auth(
+ 		}
+ 	}
+ 	if (pSaeIns) {
++		if (pSaeIns->state == SAE_NOTHING && auth_seq == SAE_CONFIRM_SEQ)
++			goto unfinished;
++
+ 		sae_clear_retransmit_timer(pSaeIns); /* ellis */
+ 		MTWF_DBG(NULL, DBG_CAT_SEC, CATSEC_SAE, DBG_LVL_INFO,
+ 			"state = %d\n", pSaeIns->state);
+@@ -1081,10 +1089,6 @@ UCHAR sae_handle_auth(
+ 			if (pSaeIns->state == SAE_NOTHING) {
+ 				NdisMoveMemory(data, &Fr->Octet[6], 2); /* copy peer group id */
+ 				data_len = 2;
+-				if (pSaeIns->connect_type == SAE_CONNECTION_TYPE_LOOPING) {
+-					delete_sae_instance(pSaeIns);
+-					pSaeIns = NULL;
+-				}
+ 				break;
+ 			}
+ 			/* 12.4.8.6.4(COMMITTED) If the Status is zero, the finite cyclic group field is checked. If the group is not supported, BadGrp shall be set and the value of Sync shall be checked.
+@@ -1252,6 +1256,17 @@ UCHAR sae_handle_auth(
+ 		break;
+ 	}
+ 
++	if (pSaeIns && pSaeIns->valid && pSaeIns->state == SAE_NOTHING) {
++		/* Preserve the exchange only while the peer can retry. */
++		if (res == MLME_ANTI_CLOGGING_TOKEN_REQ ||
++		    (res == MLME_FINITE_CYCLIC_GROUP_NOT_SUPPORTED && pSaeIns->rejected_group))
++			sae_set_retransmit_timer(pSaeIns);
++		else {
++			delete_sae_instance(pSaeIns);
++			pSaeIns = NULL;
++		}
++	}
++
+ 	if (res != MLME_SUCCESS
+ 		&& res != SAE_SILENTLY_DISCARDED)
+ 		sae_send_auth(pAd, Fr->Hdr.Addr1, Fr->Hdr.Addr2, Fr->Hdr.Addr3, AUTH_MODE_SAE, auth_seq, res, data, data_len);
+-- 
+2.55.0.windows.3
+

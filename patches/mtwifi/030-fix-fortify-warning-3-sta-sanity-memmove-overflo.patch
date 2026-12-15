@@ -1,0 +1,26 @@
+From 7e35109f4f403a3245462ec50b3af283cb14e416 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:42:14 +0800
+Subject: [PATCH 01/22] 
+ 037-fix-fortify-warning-3-sta-sanity-memmove-overflow.patch
+
+---
+ mt_wifi/sta/sanity.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mt_wifi/sta/sanity.c b/mt_wifi/sta/sanity.c
+index 9d7e5e6..9c9b2a2 100644
+--- a/mt_wifi/sta/sanity.c
++++ b/mt_wifi/sta/sanity.c
+@@ -423,7 +423,7 @@ BOOLEAN PeerAssocRspSanity(
+ #endif /* DOT11R_FT_SUPPORT */
+ 			/* Copy whole RSNXE context */
+ 			if ((pEid->Len + 2) <= sizeof(ie_list->rsnxe_ie))
+-				NdisMoveMemory(&ie_list->rsnxe_ie, pEid, pEid->Len + 2);
++				NdisMoveMemory(&ie_list->rsnxe_ie_len, pEid, pEid->Len + 2);
+ 			else
+ 				MTWF_DBG(NULL, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_ERROR,
+ 					"No enough buffer size for ie_list->rsnxe_ie!\n");
+-- 
+2.55.0.windows.3
+

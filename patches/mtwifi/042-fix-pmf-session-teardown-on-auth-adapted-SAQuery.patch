@@ -1,0 +1,92 @@
+From c93a1778001b3cf9caffaff1f8e23b2dbc12bc83 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:54:25 +0800
+Subject: [PATCH 13/22] 054-fix-pmf-session-teardown-on-auth (adapted: SAQuery
+ guard applied; old subsumed PMF block removed)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_auth.c | 54 ++++++++++++++++++++-----------
+ 1 file changed, 35 insertions(+), 19 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index 11bd56a..693adce 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -754,6 +754,34 @@ VOID ap_peer_auth_req_at_idle_action(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+ 	pEntry = MacTableLookup(pAd, pAuth_info->addr2);
+ 
+ 
++#ifdef DOT11W_PMF_SUPPORT
++	if (pEntry && IS_ENTRY_CLIENT(pEntry) && pEntry->SecConfig.PmfCfg.UsePMFConnect &&
++	    tr_ctl->tr_entry[pEntry->wcid].PortSecured == WPA_802_1X_PORT_SECURED) {
++		if (pEntry->SecConfig.PmfCfg.SAQueryStatus == SAQ_IDLE) {
++			pRcvHdr = (PHEADER_802_11)Elem->Msg;
++			ap_peer_auth_simple_rsp_gen_and_send(pAd, pRcvHdr,
++				pAuth_info->auth_alg, pAuth_info->auth_seq + 1,
++				MLME_ASSOC_REJ_TEMPORARILY);
++			PMF_MlmeSAQueryReq(pAd, pEntry);
++		}
++#ifdef WAPP_SUPPORT
++		if (!pAd->CommonCfg.bWappSupportDisabled) {
++			status_code = MLME_ASSOC_REJ_TEMPORARILY;
++			wapp_auth_fail = MLME_ASSOC_REJ_TEMP;
++		}
++#endif /* WAPP_SUPPORT */
++#ifdef WIFI_DIAG
++		diag_conn_error(pAd, apidx, pAuth_info->addr2,
++				DIAG_CONN_AUTH_FAIL, REASON_REJ_TEMPORARILY);
++#endif /* WIFI_DIAG */
++#ifdef CONN_FAIL_EVENT
++		ApSendConnFailMsg(pAd, pMbss->Ssid, pMbss->SsidLen,
++				  pAuth_info->addr2, REASON_CIPHER_SUITE_REJECTED);
++#endif /* CONN_FAIL_EVENT */
++		goto auth_failure;
++	}
++#endif /* DOT11W_PMF_SUPPORT */
++
+ #ifdef DOT11_HE_AX
+ #ifdef WIFI_TWT_SUPPORT
+ 	/* Check and remove TWT agrt to FW for unexpectedly leaved STA before. */
+@@ -812,25 +840,8 @@ VOID ap_peer_auth_req_at_idle_action(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+ 			}
+ 		}
+ 
+-#ifdef DOT11W_PMF_SUPPORT
+-
+-		if ((pEntry->SecConfig.PmfCfg.UsePMFConnect == TRUE)
+-			&& (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED)) {
+-#ifdef DOT11_SAE_SUPPORT
+-			/* WPA3-PSK case : To prevent from auth flood attack  */
+-			if (IS_AKM_WPA3PSK(wdev->SecConfig.AKMMap) && pEntry->SecConfig.ft_only == FALSE) {
+-				if ((pAuth_info->auth_alg == AUTH_MODE_FT) ||
+-					(pAuth_info->auth_alg == AUTH_MODE_FILS) ||
+-					(pAuth_info->auth_alg == AUTH_MODE_FILS_PFS)) {
+-#ifdef CUSTOMISED_MGMT_TRANS_SUPPORT
+-					FailConnReason = MTK_NL80211_VENDOR_CONN_FAIL_AUHT_FLOOD;
+-#endif
+-					goto auth_failure;
+-				}
+-			}
+-#endif //DOT11_SAE_SUPPORT
+-		}
+-#endif /* DOT11W_PMF_SUPPORT */
++		/* PMF clients re-authenticating while secured are handled by the
++		 * SA-Query challenge earlier in this function (054 port). */
+ 		/* If wdev bandidx != pEntry bandidx,
+ 		* or auth addr1 != pEntry bssid, remove entry. */
+ 		if (HcGetBandByWdev(wdev) != HcGetBandByWdev(pEntry->wdev) ||
+@@ -1686,6 +1697,11 @@ VOID ap_peer_auth_confirm_action(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+ 	pEntry = entry_get(pAd, Elem->Wcid);
+ 
+ 	if (pEntry && IS_ENTRY_CLIENT(pEntry)) {
++#ifdef DOT11W_PMF_SUPPORT
++		if (pEntry->SecConfig.PmfCfg.UsePMFConnect &&
++		    pAd->tr_ctl.tr_entry[pEntry->wcid].PortSecured == WPA_802_1X_PORT_SECURED)
++			goto error;
++#endif /* DOT11W_PMF_SUPPORT */
+ 		if (!RTMPEqualMemory(auth_info->addr1, pAd->ApCfg.MBSSID[pEntry->func_tb_idx].wdev.bssid, MAC_ADDR_LEN)) {
+ 			MacTableDeleteEntry(pAd, pEntry->wcid, pEntry->Addr);
+ 			pEntry = NULL;
+-- 
+2.55.0.windows.3
+

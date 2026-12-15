@@ -1,0 +1,51 @@
+From c6ff79ba6ebf534f9b4f90c2f8670bae33b5fc6a Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:47:34 +0800
+Subject: [PATCH 05/22] 044-fix-ap-association-state-on-rejection (partial: AKM
+ guard + WSC ConfMode check; state-restore machinery skipped for risk)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_assoc.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_assoc.c b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+index acd2135..d9eb248 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -734,6 +734,9 @@ static USHORT APBuildAssociation
+ 		{
+ 			if (pEntry->bWscCapable == FALSE)
+ 			{
++				/* WEP and OSEN set their AKM outside RSN validation. */
++				if (ie_list->RSNIE_Len || IS_AKM_WPA_CAPABILITY_Entry(wdev))
++					pEntry->SecConfig.AKMMap = 0;
+ 				/* check the validity of the received RSNIE */
+ 				StatusCode = WPAValidateRSNIE(wdev,
+ 							      &pEntry->SecConfig,
+@@ -1297,12 +1300,21 @@ BOOLEAN PeerAssocReqCmmSanity
+ #endif /* CONFIG_HOTSPOT_R3 */
+ 			if (NdisEqualMemory(eid_ptr->Octet, WPS_OUI, 4)) {
+ #ifdef WSC_AP_SUPPORT
++				{
++				PWSC_CTRL wsc_ctrl =
++					&pAd->ApCfg.MBSSID[pEntry->func_tb_idx].wdev.WscControl;
++
++				/* A station carrying an RSN IE must pass RSN validation;
++				 * only honor WPS capability when WPS is actually enabled. */
++				if (wsc_ctrl->WscConfMode == WSC_DISABLE)
++					break;
+ #ifdef WSC_V2_SUPPORT
+ 
+-				if ((pAd->ApCfg.MBSSID[pEntry->func_tb_idx].wdev.WscControl.WscV2Info.bWpsEnable) ||
+-					(pAd->ApCfg.MBSSID[pEntry->func_tb_idx].wdev.WscControl.WscV2Info.bEnableWpsV2 == FALSE))
++				if ((wsc_ctrl->WscV2Info.bWpsEnable) ||
++					(wsc_ctrl->WscV2Info.bEnableWpsV2 == FALSE))
+ #endif /* WSC_V2_SUPPORT */
+ 					ie_lists->bWscCapable = TRUE;
++				}
+ #endif /* WSC_AP_SUPPORT */
+ 
+ #ifdef RT_CFG80211_SUPPORT
+-- 
+2.55.0.windows.3
+

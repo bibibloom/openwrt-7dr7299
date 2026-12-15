@@ -1,0 +1,35 @@
+From 36d1238d03ea4d89ced7efb726a0c1e0ba0016da Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:43:20 +0800
+Subject: [PATCH 02/22] 038-fix-rrm-snprintf-read-overflow (adapted: neighbor
+ site already fixed; beacon-req site bounded)
+
+---
+ mt_wifi/feature/rrm/rrm.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/mt_wifi/feature/rrm/rrm.c b/mt_wifi/feature/rrm/rrm.c
+index 376a3d0..2363fa7 100644
+--- a/mt_wifi/feature/rrm/rrm.c
++++ b/mt_wifi/feature/rrm/rrm.c
+@@ -748,7 +748,7 @@ VOID RRM_PeerNeighborReqAction(
+ 	} else {
+ 		if (RRM_PeerNeighborReqSanity(pAd, Elem->Msg, Elem->MsgLen, &DialogToken, &pSsid, &SsidLen)) {
+ 			MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_INFO, "DialogToken=%x\n", DialogToken);
+-			ret = snprintf(ssidbuf, sizeof(ssidbuf), "%s", pSsid);
++			ret = snprintf(ssidbuf, sizeof(ssidbuf), "%.*s", SsidLen, pSsid);
+ 			if (os_snprintf_error(sizeof(ssidbuf), ret)) {
+ 				MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_ERROR,
+ 						"snprintf error!\n");
+@@ -2544,7 +2544,7 @@ VOID RRM_PeerMeasureReqAction(
+ 		ScanTab = get_scan_tab_by_wdev(pAd, wdev);
+ 		if (!ScanTab)
+ 			return;
+-		ret = snprintf(ssidbuf, sizeof(ssidbuf), "%s", pSsid);
++		ret = snprintf(ssidbuf, sizeof(ssidbuf), "%.*s", SsidLen, pSsid);
+ 		if (os_snprintf_error(sizeof(ssidbuf), ret)) {
+ 			MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_ERROR,
+ 					"snprintf error!\n");
+-- 
+2.55.0.windows.3
+

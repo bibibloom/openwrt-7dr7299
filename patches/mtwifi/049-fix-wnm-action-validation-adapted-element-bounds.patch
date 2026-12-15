@@ -1,0 +1,102 @@
+From 0b1d6296b85a487256700e0fb4ec173589c46df5 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:59:56 +0800
+Subject: [PATCH 20/22] 061-fix-wnm-action-validation (adapted: element bounds
+ in our loop impl)
+
+---
+ mt_wifi/feature/hs_r2/wnm.c | 43 +++++++++++++++++++++++++++++++------
+ 1 file changed, 36 insertions(+), 7 deletions(-)
+
+diff --git a/mt_wifi/feature/hs_r2/wnm.c b/mt_wifi/feature/hs_r2/wnm.c
+index ac07e76..6ec4e46 100644
+--- a/mt_wifi/feature/hs_r2/wnm.c
++++ b/mt_wifi/feature/hs_r2/wnm.c
+@@ -1654,6 +1654,11 @@ static void receive_event_report(IN PRTMP_ADAPTER pAd, IN MLME_QUEUE_ELEM * Elem
+ 	while (rest_len > 0) {
+ 		struct WNM_EVT_REPORT_ELEMENT *pRptElement = (struct WNM_EVT_REPORT_ELEMENT *)ptr;
+ 
++		/* Validate the event report element before parsing (061 port):
++		 * need the Length byte in-bounds and the element to fit. */
++		if (rest_len < 2 || pRptElement->Length > rest_len - 2)
++			break;
++
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO,
+ 			"Element_ID = %d, EvtToken = %d, EvtStatus = %d, EvtType = %d\n",
+ 			pRptElement->Element_ID, pRptElement->EvtToken, pRptElement->EvtStatus,
+@@ -1715,8 +1720,13 @@ static VOID ReceiveBTMQuery(IN PRTMP_ADAPTER pAd,
+ 
+ 	MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO, "\n");
+ 
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
+-		if (MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
++	/* Category, action, dialog token and query reason. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 4)
++		return;
++
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
++		if (pAd->ApCfg.MBSSID[APIndex].wdev.if_dev &&
++		    MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 			pWNMCtrl = &pAd->ApCfg.MBSSID[APIndex].WNMCtrl;
+ 			break;
+ 		}
+@@ -1859,8 +1869,13 @@ static VOID ReceiveBTMRsp(IN PRTMP_ADAPTER pAd, IN MLME_QUEUE_ELEM * Elem)
+ 
+ 	MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO, "\n");
+ 
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
+-		if (MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
++	/* Category, action, dialog token, status and termination delay. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 5)
++		return;
++
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
++		if (pAd->ApCfg.MBSSID[APIndex].wdev.if_dev &&
++		    MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 			pWNMCtrl = &pAd->ApCfg.MBSSID[APIndex].WNMCtrl;
+ 			break;
+ 		}
+@@ -2916,6 +2931,10 @@ INT Send_BTM_Rsp(
+ 			break;
+ 		}
+ 	}
++	/* Category, action, dialog token, request mode, timer and validity interval. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 7)
++		return;
++
+ 	RTMP_SEM_EVENT_UP(&pWNMCtrl->BTMPeerListLock);
+ 	if (!IsFound) {
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+@@ -3357,7 +3376,12 @@ enum BTM_STATE BTMPeerCurrentState(
+ void PeerWNMAction(IN PRTMP_ADAPTER pAd,
+ 				   IN MLME_QUEUE_ELEM * Elem)
+ {
+-	UCHAR Action = Elem->Msg[LENGTH_802_11 + 1];
++	UCHAR Action;
++
++	if (Elem->MsgLen < LENGTH_802_11 + 2 || Elem->MsgLen > sizeof(Elem->Msg))
++		return;
++
++	Action = Elem->Msg[LENGTH_802_11 + 1];
+ 
+ 	switch (Action) {
+ #ifdef CONFIG_AP_SUPPORT
+@@ -4050,8 +4074,13 @@ VOID ReceiveWNMNotifyRsp(IN PRTMP_ADAPTER pAd,
+ 	BOOLEAN IsFound = FALSE, Cancelled;
+ 	/*printk("%s\n", __func__);*/
+ 
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
+-		if (MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
++	/* Category, action, dialog token and response status. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 4)
++		return;
++
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
++		if (pAd->ApCfg.MBSSID[APIndex].wdev.if_dev &&
++		    MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 			pWNMCtrl = &pAd->ApCfg.MBSSID[APIndex].WNMCtrl;
+ 			break;
+ 		}
+-- 
+2.55.0.windows.3
+

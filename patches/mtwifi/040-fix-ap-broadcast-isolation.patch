@@ -1,0 +1,27 @@
+From 2fb3954ea19814f776f45fc2d7be8c23bf59bb40 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:52:32 +0800
+Subject: [PATCH 11/22] 052-fix-ap-broadcast-isolation
+
+---
+ mt_wifi/ap/ap_data.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/mt_wifi/ap/ap_data.c b/mt_wifi/ap/ap_data.c
+index 14003f1..374cc2d 100644
+--- a/mt_wifi/ap/ap_data.c
++++ b/mt_wifi/ap/ap_data.c
+@@ -4260,8 +4260,8 @@ INT ap_rx_pkt_foward(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, PNDIS_PACKET pPac
+ 			|| bss_mngr_is_wdev_in_mlo_group(wdev)
+ #endif /* DOT11_EHT_BE */
+ 			) {
+-			/* forward the M/Bcast packet back to air if connected STA > 1 */
+-			to_air = TRUE;
++			/* Keep group traffic on the bridge for isolated stations. */
++			to_air = !pMbss->IsolateInterStaTraffic;
+ 		}
+ 
+ 		/* LLDP pkt handled by os or 1905*/
+-- 
+2.55.0.windows.3
+

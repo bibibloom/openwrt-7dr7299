@@ -1,0 +1,66 @@
+From 16bee7d7d411499e8c437e30e96199fe930b5388 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:51:58 +0800
+Subject: [PATCH 09/22] 050-fix-wnm-notification-interface (adapted: notify
+ loop already bounds correctly)
+
+---
+ mt_wifi/feature/hs_r2/wnm.c | 15 +++++++--------
+ 1 file changed, 7 insertions(+), 8 deletions(-)
+
+diff --git a/mt_wifi/feature/hs_r2/wnm.c b/mt_wifi/feature/hs_r2/wnm.c
+index 645e66e..ac07e76 100644
+--- a/mt_wifi/feature/hs_r2/wnm.c
++++ b/mt_wifi/feature/hs_r2/wnm.c
+@@ -3921,7 +3921,6 @@ VOID ReceiveWNMNotifyReq(IN PRTMP_ADAPTER pAd,
+ #ifdef MAP_R2
+ 	PNET_DEV NetDev = NULL;
+ 	ULONG VarLen = 0;
+-	PWNM_CTRL pWNMCtrl = NULL;
+ 	UCHAR APIndex;
+ 	UCHAR *ptr;
+ #endif
+@@ -3948,19 +3947,15 @@ VOID ReceiveWNMNotifyReq(IN PRTMP_ADAPTER pAd,
+ 	/* skip  category, action, DialogToken, type */
+ 	OptionalElementLen = (UINT)Elem->MsgLen - sizeof(HEADER_802_11) - 4;
+ #ifdef MAP_R2
+-	for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
++	for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
+ 		if (MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+-			pWNMCtrl = &pAd->ApCfg.MBSSID[APIndex].WNMCtrl;
++			NetDev = pAd->ApCfg.MBSSID[APIndex].wdev.if_dev;
+ 			break;
+ 		}
+ 	}
+ 
+-	if (!pWNMCtrl) {
+-		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR, "Can not find Peer Control\n");
++	if (!NetDev)
+ 		return;
+-	}
+-
+-	NetDev = pAd->ApCfg.MBSSID[APIndex].wdev.if_dev;
+ 	VarLen = Elem->MsgLen -	sizeof(HEADER_802_11);
+ 	ptr = Elem->Msg + sizeof(HEADER_802_11);
+ 	SendWNMNotifyEvent(NetDev,
+@@ -3984,6 +3979,8 @@ VOID ReceiveWNMNotifyReq(IN PRTMP_ADAPTER pAd,
+ 			if (ElementLen <= 4)
+ 				break;
+ 			if (NdisEqualMemory(wfa_oui, &WNMFrame->u.WNM_NOTIFY_REQ.Variable[pos], 3)) {
++			if (ElementLen < 4)
++				break;
+ #ifdef MBO_SUPPORT
+ 				UINT8 ouiType = WNMFrame->u.WNM_NOTIFY_REQ.Variable[pos+3];
+ 				if (pWdev && IS_MBO_ENABLE(pWdev)) {
+@@ -4002,6 +3999,8 @@ VOID ReceiveWNMNotifyReq(IN PRTMP_ADAPTER pAd,
+ 						, bIndicateNPC);
+ 						break;
+ 					case MBO_OUI_CELLULAR_DATA_CAPABILITY:
++						if (ElementLen < 5)
++							break;
+ 						MboStaInfoCDC.cdc = WNMFrame->u.WNM_NOTIFY_REQ.Variable[pos+4];
+ 						MboStaInfoCDC.npc_num = 0;
+ 						MboIndicateStaInfoToDaemon(pAd
+-- 
+2.55.0.windows.3
+

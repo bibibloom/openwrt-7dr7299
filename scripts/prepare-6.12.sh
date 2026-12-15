@@ -67,8 +67,37 @@ sed 's/\r$//' \
 # Upstream chasey-dev fixes not present in the pinned 25.12-dev-wifi7 base:
 # - stale cached TX power after firmware reports a power reduction
 # - probe requests dropped when a client puts vendor IEs before the SSID IE
-# Both were verified to apply cleanly to mt7993_20250613-415824.
-for p in 028-fix-stale-tx-power-report.patch 029-fix-PeerProbeReqSanity.patch; do
+# V9.2 batch (030-051): security/sanity hardening backported from chasey-dev
+# 25.12 branch (upstream 037-041 + 042-064 subset), each rebased onto
+# mt7993_20250613-415824 (no embedded/ layer, MLO peer table). The whole
+# 51-patch sequence was verified to apply cleanly (fuzz<=2, zero .rej) on a
+# fresh extract of the pinned tarball. Skipped upstream patches overlap our
+# 011/012 OWE fixes or reference code paths that do not exist in this tree.
+for p in \
+  028-fix-stale-tx-power-report.patch \
+  029-fix-PeerProbeReqSanity.patch \
+  030-fix-fortify-warning-3-sta-sanity-memmove-overflo.patch \
+  031-fix-rrm-snprintf-read-overflow-adapted-neighbor-.patch \
+  032-fix-predictable-key-material-adapted-bn_lib.c-cl.patch \
+  033-fix-premature-four-way-handshake.patch \
+  034-fix-ap-association-state-on-rejection-partial-AK.patch \
+  035-fix-eapol-key-dispatch-and-request-validation-ad.patch \
+  036-fix-rx-fragment-buffer-lifetime-adapted-TKIP-pat.patch \
+  037-fix-ft-event-and-rsn-lengths-adapted-ap_ftkd-all.patch \
+  038-fix-wnm-notification-interface-adapted-notify-lo.patch \
+  039-fix-four-address-peer-learning-adapted-ARP-Proto.patch \
+  040-fix-ap-broadcast-isolation.patch \
+  041-fix-pmf-action-category-handling-adapted-MSB-mas.patch \
+  042-fix-pmf-session-teardown-on-auth-adapted-SAQuery.patch \
+  043-fix-sae-instance-cleanup.patch \
+  044-fix-iapp-update-before-port-authorization.patch \
+  045-fix-channel-switch-wrapper-parsing.patch \
+  046-fix-gas-request-validation-and-peer-setup-adapte.patch \
+  047-fix-gas-initial-response-size.patch \
+  048-fix-rrm-neighbor-request-lengths-adapted-full-sa.patch \
+  049-fix-wnm-action-validation-adapted-element-bounds.patch \
+  050-fix-wnm-and-gas-event-allocation-adapted-btm_req.patch \
+  051-fix-sae-authentication-failure-notification.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done

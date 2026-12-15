@@ -1,0 +1,95 @@
+From c91b9b0ce7bb8bd3abc632b357cf2e3a03097c2d Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:52:31 +0800
+Subject: [PATCH 10/22] 051-fix-four-address-peer-learning (adapted:
+ ARP/ProtoType bounds only; moved-entry logic kept for MLO-capable tree)
+
+---
+ mt_wifi/ap/ap_data.c | 31 +++++++++++++++++++++++++------
+ mt_wifi/ap/ap_wds.c  |  4 ++++
+ 2 files changed, 29 insertions(+), 6 deletions(-)
+
+diff --git a/mt_wifi/ap/ap_data.c b/mt_wifi/ap/ap_data.c
+index 52b1ef7..14003f1 100644
+--- a/mt_wifi/ap/ap_data.c
++++ b/mt_wifi/ap/ap_data.c
+@@ -3887,6 +3887,11 @@ INT ap_rx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, struct _RX_BLK *
+ #if defined(WDS_SUPPORT) || defined(CLIENT_WDS) || defined(A4_CONN)
+ 
+ 	if ((pFmeCtrl->FrDs == 1) && (pFmeCtrl->ToDs == 1)) {
++		if (pEntry && !MAC_ADDR_EQUAL(pEntry->Addr, pRxBlk->Addr2))
++			return FALSE;
++
++		if (pEntry && IS_ENTRY_CLIENT(pEntry) && pEntry->Sst != SST_ASSOC)
++			return FALSE;
+ #ifdef CLIENT_WDS
+ 
+ 		if (pEntry) {
+@@ -3904,20 +3909,33 @@ INT ap_rx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, struct _RX_BLK *
+ #endif /* CLIENT_WDS */
+ 
+ #ifdef A4_CONN
+-		if (!pEntry)
+-			pEntry = MacTableLookup(pAd, pRxBlk->Addr2);
+-
+ 		if (pEntry && (IS_ENTRY_A4(pEntry)
+ #ifdef MWDS
+ 			|| ((pFmeCtrl->SubType & 0x08) && RTMPEqualMemory(EAPOL, pRxBlk->pData+LENGTH_802_11_WITH_ADDR4+LENGTH_WMMQOS_H+6, 2))
+ #endif
+ 		) ) {
+-			MAC_TABLE_ENTRY *pMovedEntry = NULL;
++			MAC_TABLE_ENTRY *pClient = NULL;
+ 			UINT16 ProtoType = 0;
+ 			UINT32 ARPSenderIP = 0;
+ 			UCHAR *Pos = (pRxBlk->pData + 12);
+ 			BOOLEAN bTAMatchSA = MAC_ADDR_EQUAL(pEntry->Addr, pRxBlk->Addr4);
+ 
++			if (!bTAMatchSA) {
++				pClient = MacTableLookup(pAd, pRxBlk->Addr4);
++				if (pClient && IS_ENTRY_CLIENT(pClient) &&
++				    pClient->Sst == SST_ASSOC)
++					return FALSE;
++			}
++
++			if (pAd->tr_ctl.tr_entry[pEntry->tr_tb_idx].PortSecured !=
++			    WPA_802_1X_PORT_SECURED) {
++				if (!bTAMatchSA)
++					return FALSE;
++				RX_BLK_SET_FLAG(pRxBlk, fRX_WDS);
++				return LENGTH_802_11_WITH_ADDR4;
++			}
++
++
+ #ifdef DOT11_EHT_BE
+ 			if (pEntry->mlo.mlo_en && !bTAMatchSA)
+ 				bTAMatchSA = mld_entry_match_to_source_addr(pEntry, pRxBlk->Addr4);
+@@ -3925,8 +3943,9 @@ INT ap_rx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, struct _RX_BLK *
+ #ifdef MWDS
+ 			pEntry->MWDSInfo.Addr4PktNum++;
+ #endif
+-			ProtoType = OS_NTOHS(*((UINT16 *)Pos));
+-			if (ProtoType == 0x0806) /* ETH_P_ARP */
++			if (pRxBlk->DataSize >= LENGTH_802_3)
++				ProtoType = OS_NTOHS(*((UINT16 *)Pos));
++			if (ProtoType == 0x0806 && pRxBlk->DataSize >= 32) /* ETH_P_ARP */
+ 				NdisCopyMemory(&ARPSenderIP, (Pos + 16), 4);
+ 
+ 			/*
+diff --git a/mt_wifi/ap/ap_wds.c b/mt_wifi/ap/ap_wds.c
+index 30eb622..35d34a5 100644
+--- a/mt_wifi/ap/ap_wds.c
++++ b/mt_wifi/ap/ap_wds.c
+@@ -660,6 +660,10 @@ MAC_TABLE_ENTRY *FindWdsEntry(
+ 	if (pAd->WdsTab.Mode) {
+ 		MTWF_DBG(pAd, DBG_CAT_AP, CATAP_WDS, DBG_LVL_INFO, "Wcid = %d, PhyMode = 0x%x\n",
+ 			pRxBlk->wcid, pRxBlk->rx_rate.field.MODE);
++		pEntry = MacTableLookup(pAd, pRxBlk->Addr2);
++		if (pEntry && !IS_ENTRY_WDS(pEntry))
++			return NULL;
++
+ 		/* lookup the match wds entry for the incoming packet. */
+ 		pEntry = WdsTableLookupByWcid(pAd, pRxBlk->wcid, pRxBlk->Addr2, TRUE);
+ 
+-- 
+2.55.0.windows.3
+

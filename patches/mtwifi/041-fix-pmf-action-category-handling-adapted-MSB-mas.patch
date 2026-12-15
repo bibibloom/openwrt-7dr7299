@@ -1,0 +1,52 @@
+From 69abb73c8976b5356ee2cfa266869eabd05b7648 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:53:14 +0800
+Subject: [PATCH 12/22] 053-fix-pmf-action-category-handling (adapted: MSB mask
+ only; APMsgTypeSubst rework not applicable)
+
+---
+ mt_wifi/ap/ap_mlme.c    | 1 +
+ mt_wifi/common/mlme.c   | 2 +-
+ mt_wifi/include/ap/ap.h | 1 +
+ 3 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/mt_wifi/ap/ap_mlme.c b/mt_wifi/ap/ap_mlme.c
+index cf29b54..536f445 100644
+--- a/mt_wifi/ap/ap_mlme.c
++++ b/mt_wifi/ap/ap_mlme.c
+@@ -498,6 +498,7 @@ VOID APMlmePeriodicExec(
+ BOOLEAN APMsgTypeSubst(
+ 	IN PRTMP_ADAPTER pAd,
+ 	IN PFRAME_802_11 pFrame,
++	IN ULONG msg_len,
+ 	OUT INT *Machine,
+ 	OUT INT *MsgType)
+ {
+diff --git a/mt_wifi/common/mlme.c b/mt_wifi/common/mlme.c
+index e72b9c3..6614e25 100644
+--- a/mt_wifi/common/mlme.c
++++ b/mt_wifi/common/mlme.c
+@@ -5457,7 +5457,7 @@ BOOLEAN MlmeEnqueueForRecv(
+ 			}
+ #endif
+ 
+-			if (APMsgTypeSubst(pAd, pFrame, &Machine, &MsgType)) {
++			if (APMsgTypeSubst(pAd, pFrame, MsgLen, &Machine, &MsgType)) {
+ 				/* ap case */
+ 				if (ap_rx_mgmt_drop(pAd, &pFrame->Hdr.FC))
+ 					return FALSE;
+diff --git a/mt_wifi/include/ap/ap.h b/mt_wifi/include/ap/ap.h
+index 296c357..1a4c33d 100644
+--- a/mt_wifi/include/ap/ap.h
++++ b/mt_wifi/include/ap/ap.h
+@@ -374,6 +374,7 @@ VOID APMlmePeriodicExec(RTMP_ADAPTER *pAd);
+ BOOLEAN APMsgTypeSubst(
+ 	IN PRTMP_ADAPTER pAd,
+ 	IN PFRAME_802_11 pFrame,
++	IN ULONG msg_len,
+ 	OUT INT *Machine,
+ 	OUT INT *MsgType);
+ 
+-- 
+2.55.0.windows.3
+

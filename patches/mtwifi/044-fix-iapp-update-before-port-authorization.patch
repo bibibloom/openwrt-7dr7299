@@ -1,0 +1,77 @@
+From 4901e1d237a0b3aa7c908fb0f64d5630f5401a51 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:54:35 +0800
+Subject: [PATCH 15/22] 056-fix-iapp-update-before-port-authorization
+
+---
+ mt_wifi/ap/ap.c                    | 4 ----
+ mt_wifi/common/fsm/ap_mgmt_assoc.c | 2 +-
+ mt_wifi/common/security/cmm_wpa.c  | 8 +++++++-
+ mt_wifi/include/ap/ap.h            | 4 ++++
+ 4 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/mt_wifi/ap/ap.c b/mt_wifi/ap/ap.c
+index 25e7dfd..baf629a 100644
+--- a/mt_wifi/ap/ap.c
++++ b/mt_wifi/ap/ap.c
+@@ -41,10 +41,6 @@ extern VOID vow_avg_pkt_len_reset(struct _RTMP_ADAPTER *ad);
+ extern VOID vow_avg_pkt_len_calculate(struct _MAC_TABLE_ENTRY *entry);
+ #endif
+ 
+-#ifdef IAPP_SUPPORT
+-BOOLEAN IAPP_L2_Update_Frame_Send(RTMP_ADAPTER *pAd, UINT8 *mac, INT wdev_idx);
+-#endif /*IAPP_SUPPORT*/
+-
+ static VOID dynamic_ampdu_efficiency_adjust_all(struct _RTMP_ADAPTER *ad);
+ 
+ UCHAR IXIA_PROBE_ADDR[MAC_ADDR_LEN] = {0x00, 0x00, 0x02, 0x00, 0x00, 0x02};
+diff --git a/mt_wifi/common/fsm/ap_mgmt_assoc.c b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+index 89b54a4..5c8b170 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -3936,7 +3936,7 @@ assoc_post:
+ #ifdef IAPP_SUPPORT
+ 		/*PFRAME_802_11 Fr = (PFRAME_802_11)Elem->Msg; */
+ 		/*		POS_COOKIE pObj = (POS_COOKIE) pAd->OS_Cookie; */
+-		{
++		if (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED) {
+ 			/* send association ok message to IAPPD */
+ 			IAPP_L2_Update_Frame_Send(pAd, pEntry->Addr, wdev->wdev_idx);
+ 			MTWF_DBG(NULL, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_INFO,
+diff --git a/mt_wifi/common/security/cmm_wpa.c b/mt_wifi/common/security/cmm_wpa.c
+index 951e2a7..74903ac 100644
+--- a/mt_wifi/common/security/cmm_wpa.c
++++ b/mt_wifi/common/security/cmm_wpa.c
+@@ -5824,7 +5824,13 @@ VOID WPABuildPairMsg4(
+ 					  GroupMsg1Len, is_unencrypted);
+ 
+ 	os_free_mem(mpool);
+-	tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++	if (tr_entry->PortSecured != WPA_802_1X_PORT_SECURED) {
++		tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++#if defined(CONFIG_AP_SUPPORT) && defined(IAPP_SUPPORT)
++		if (IS_ENTRY_CLIENT(pEntry))
++			IAPP_L2_Update_Frame_Send(pAd, pEntry->Addr, pEntry->wdev->wdev_idx);
++#endif /* CONFIG_AP_SUPPORT && IAPP_SUPPORT */
++	}
+ 
+ #ifdef CONFIG_AP_SUPPORT
+ 	IF_DEV_CONFIG_OPMODE_ON_AP(pAd) {
+diff --git a/mt_wifi/include/ap/ap.h b/mt_wifi/include/ap/ap.h
+index 1a4c33d..657296b 100644
+--- a/mt_wifi/include/ap/ap.h
++++ b/mt_wifi/include/ap/ap.h
+@@ -439,6 +439,10 @@ VOID ApUpdateCapabilityAndErpIe(RTMP_ADAPTER *pAd, struct _BSS_STRUCT *mbss);
+ #ifdef DOT11_EHT_BE
+ BOOLEAN mld_check_acl(RTMP_ADAPTER *pAd, UCHAR *mld_addr, UCHAR group_id);
+ #endif
++#ifdef IAPP_SUPPORT
++BOOLEAN IAPP_L2_Update_Frame_Send(RTMP_ADAPTER *pAd, UINT8 *mac, INT wdev_idx);
++#endif /* IAPP_SUPPORT */
++
+ BOOLEAN ApCheckAccessControlList(RTMP_ADAPTER *pAd, UCHAR *addr, UCHAR apidx);
+ VOID ApUpdateAccessControlList(RTMP_ADAPTER *pAd, UCHAR apidx);
+ 
+-- 
+2.55.0.windows.3
+

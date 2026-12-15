@@ -1,0 +1,139 @@
+From 1f12e262858e0601e280c9bb60912abe16190179 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:58:20 +0800
+Subject: [PATCH 19/22] 060-fix-rrm-neighbor-request-lengths (adapted: full
+ sanity rework completed)
+
+---
+ mt_wifi/feature/rrm/rrm.c        |  7 ++++++-
+ mt_wifi/feature/rrm/rrm_sanity.c | 35 +++++++++++++++++++++-----------
+ 2 files changed, 29 insertions(+), 13 deletions(-)
+
+diff --git a/mt_wifi/feature/rrm/rrm.c b/mt_wifi/feature/rrm/rrm.c
+index 2363fa7..a0003cb 100644
+--- a/mt_wifi/feature/rrm/rrm.c
++++ b/mt_wifi/feature/rrm/rrm.c
+@@ -701,6 +701,9 @@ VOID RRM_PeerNeighborReqAction(
+ 
+ 	MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_INFO, "\n");
+ 
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 3 || Elem->MsgLen > sizeof(Elem->Msg))
++		return;
++
+ 	pEntry = MacTableLookup(pAd, pFr->Hdr.Addr2);
+ 
+ 	if (!pEntry || (pEntry->Sst != SST_ASSOC))
+@@ -709,7 +712,7 @@ VOID RRM_PeerNeighborReqAction(
+ 	/*whether the up-layer or driver handle the request*/
+ 	if (pAd->ApCfg.HandleNRReqbyUplayer) {
+ 		/*send event to the up-layer */
+-		for (APIndex = 0; APIndex < MAX_MBSSID_NUM(pAd); APIndex++) {
++		for (APIndex = 0; APIndex < pAd->ApCfg.BssidNum; APIndex++) {
+ 			if (MAC_ADDR_EQUAL(pFr->Hdr.Addr3, pAd->ApCfg.MBSSID[APIndex].wdev.bssid)) {
+ 				NetDev = pAd->ApCfg.MBSSID[APIndex].wdev.if_dev;
+ 				break;
+@@ -1779,6 +1782,8 @@ int rrm_send_nr_rsp_ie(RTMP_ADAPTER *pAd,
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_ERROR,
+ 			"allocate event memory failed \n");
+ 		return NDIS_STATUS_RESOURCES;
++	if (!buf)
++		return;
+ 	}
+ 	NdisZeroMemory(pBuf, Len);
+ 	Event = (PNR_EVENT_DATA)pBuf;
+diff --git a/mt_wifi/feature/rrm/rrm_sanity.c b/mt_wifi/feature/rrm/rrm_sanity.c
+index fc6e677..2e796ad 100644
+--- a/mt_wifi/feature/rrm/rrm_sanity.c
++++ b/mt_wifi/feature/rrm/rrm_sanity.c
+@@ -44,14 +44,15 @@ BOOLEAN RRM_PeerNeighborReqSanity(
+ {
+ 	PFRAME_802_11 Fr = (PFRAME_802_11)pMsg;
+ 	PUCHAR pFramePtr;
+-	BOOLEAN result = FALSE;
++	BOOLEAN req_lci = FALSE, req_civic = FALSE;
+ 	PEID_STRUCT eid_ptr;
+ 	PMAC_TABLE_ENTRY pEntry;
+ 	PRRM_CONFIG pRrmCfg;
+-	UINT8 PeerMeasurementType;
++	UINT8 PeerMeasurementType, token = 0;
+ 
+-	if ((Fr == NULL) || (pDialogToken == NULL))
+-		return result;
++	if (!Fr || !pDialogToken || !pSsid || !pSsidLen ||
++	    MsgLen < sizeof(HEADER_802_11) + 3)
++		return FALSE;
+ 
+ 	MsgLen -= sizeof(HEADER_802_11);
+ 	/* skip category and action code. */
+@@ -60,13 +61,12 @@ BOOLEAN RRM_PeerNeighborReqSanity(
+ 	MsgLen -= 2;
+ 
+ 	pEntry = MacTableLookup(pAd, Fr->Hdr.Addr2);
+-	if ((pEntry == NULL) || (pEntry->func_tb_idx > pAd->ApCfg.BssidNum))
+-		return result;
++	if ((pEntry == NULL) || (pEntry->func_tb_idx >= pAd->ApCfg.BssidNum))
++		return FALSE;
+ 
+ 	pRrmCfg = &pAd->ApCfg.MBSSID[pEntry->func_tb_idx].wdev.RrmCfg;
+ 	*pSsid = pAd->ApCfg.MBSSID[pEntry->func_tb_idx].Ssid;
+ 	*pSsidLen = pAd->ApCfg.MBSSID[pEntry->func_tb_idx].SsidLen;
+-	result = TRUE;
+ 	if (MsgLen >= 1)
+ 		NdisMoveMemory(pDialogToken, pFramePtr, 1);
+ 	else {
+@@ -79,25 +79,32 @@ BOOLEAN RRM_PeerNeighborReqSanity(
+ 	MsgLen -= 1;
+ 	eid_ptr = (PEID_STRUCT)pFramePtr;
+ 
+-	while (((UCHAR *)eid_ptr + eid_ptr->Len + 1) < ((PUCHAR)pFramePtr + MsgLen)) {
++	while (MsgLen) {
++		if (MsgLen < 2 || eid_ptr->Len > MsgLen - 2)
++			return FALSE;
++
+ 		switch (eid_ptr->Eid) {
+ 		case RRM_NEIGHBOR_REQ_SSID_SUB_ID:
++			if (eid_ptr->Len > MAX_LEN_OF_SSID)
++				return FALSE;
+ 			*pSsid = (PCHAR)eid_ptr->Octet;
+ 			*pSsidLen = eid_ptr->Len;
+ 			break;
+ 		case RRM_NEIGHBOR_REQ_MEASUREMENT_REQUEST_SUB_ID:
++			if (eid_ptr->Len < 3)
++				return FALSE;
+ 			MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_INFO,
+ 				"Got STA Measurement Request\n");
+-			pRrmCfg->PeerMeasurementToken = eid_ptr->Octet[0];
++			token = eid_ptr->Octet[0];
+ 			PeerMeasurementType = eid_ptr->Octet[2];
+ 			switch (PeerMeasurementType) {
+ 			case RRM_MEASURE_SUBTYPE_LCI:
+-				pRrmCfg->bPeerReqLCI = TRUE;
++				req_lci = TRUE;
+ 				MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_INFO,
+ 					"STA Request LCI Measurement Report\n");
+ 				break;
+ 			case RRM_MEASURE_SUBTYPE_LOCATION_CIVIC:
+-				pRrmCfg->bPeerReqCIVIC = TRUE;
++				req_civic = TRUE;
+ 				MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_INFO,
+ 					"STA Request CIVIC Measurement Report\n");
+ 				break;
+@@ -116,10 +123,14 @@ BOOLEAN RRM_PeerNeighborReqSanity(
+ 			break;
+ 		}
+ 
++		MsgLen -= 2 + eid_ptr->Len;
+ 		eid_ptr = (PEID_STRUCT)((UCHAR *)eid_ptr + 2 + eid_ptr->Len);
+ 	}
+ 
+-	return result;
++	pRrmCfg->PeerMeasurementToken = token;
++	pRrmCfg->bPeerReqLCI = req_lci;
++	pRrmCfg->bPeerReqCIVIC = req_civic;
++	return TRUE;
+ }
+ 
+ 
+-- 
+2.55.0.windows.3
+

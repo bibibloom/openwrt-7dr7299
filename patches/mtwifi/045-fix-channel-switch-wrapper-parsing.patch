@@ -1,0 +1,57 @@
+From 042ec66bd51efa14c6506b0662722e52cf35633a Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:55:10 +0800
+Subject: [PATCH 16/22] 057-fix-channel-switch-wrapper-parsing
+
+---
+ mt_wifi/common/cmm_sanity.c | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+
+diff --git a/mt_wifi/common/cmm_sanity.c b/mt_wifi/common/cmm_sanity.c
+index 85e5cfa..8d90708 100644
+--- a/mt_wifi/common/cmm_sanity.c
++++ b/mt_wifi/common/cmm_sanity.c
+@@ -1482,12 +1482,14 @@ BOOLEAN PeerBeaconAndProbeRspSanity(
+ 			break;
+ 
+ 		case IE_CH_SWITCH_WRAPPER: {
+-			INT8 ch_sw_wrp_len = pEid->Len;
++			UINT ch_sw_wrp_len = pEid->Len;
+ 			UCHAR *subelement = &pEid->Octet[0];
+-			INT8		len_subelement = 0;
+ 
+-			while (ch_sw_wrp_len > 0) {
+-				len_subelement = *(subelement + 1);
++			while (ch_sw_wrp_len >= 2) {
++				UINT len_subelement = subelement[1];
++
++				if (len_subelement + 2 > ch_sw_wrp_len)
++					break;
+ 
+ 				if (*subelement == IE_WIDE_BW_CH_SWITCH) {
+ 					if (len_subelement != sizeof(ie_list->cmm_ies.wb_info)) {
+@@ -1496,17 +1498,16 @@ BOOLEAN PeerBeaconAndProbeRspSanity(
+ 							__func__, __LINE__, len_subelement);
+ 						break;
+ 					}
+-					subelement += 2;
+-					NdisMoveMemory(&ie_list->cmm_ies.wb_info, subelement, len_subelement);
++					NdisMoveMemory(&ie_list->cmm_ies.wb_info,
++						subelement + 2, len_subelement);
+ 					MTWF_DBG(pAd, DBG_CAT_TEST, CATTEST_SANITY, DBG_LVL_DEBUG,
+ 						"%d Rx IE_WIDE_BW_CH_SWITCH, width:%u, CCFS0:%u, CCFS1%u\n",
+ 						__LINE__, ie_list->cmm_ies.wb_info.new_ch_width, ie_list->cmm_ies.wb_info.center_freq_1,
+ 						ie_list->cmm_ies.wb_info.center_freq_2);
+ 					break;
+-				} else {
+-					subelement  += ch_sw_wrp_len;
+-					ch_sw_wrp_len -= ch_sw_wrp_len;
+ 				}
++				subelement += 2 + len_subelement;
++				ch_sw_wrp_len -= 2 + len_subelement;
+ 			}
+ 		}
+ 		break;
+-- 
+2.55.0.windows.3
+

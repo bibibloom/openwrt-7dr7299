@@ -1,0 +1,77 @@
+From 93c8b4c30ec0c59029aad655dfa793061d422362 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:51:31 +0800
+Subject: [PATCH 08/22] 049-fix-ft-event-and-rsn-lengths (adapted: ap_ftkd
+ alloc site not applicable, our impl already bounds event len)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_assoc.c | 3 +++
+ mt_wifi/common/fsm/ap_mgmt_auth.c  | 3 ++-
+ mt_wifi/feature/ft/ap_ftkd.c       | 7 ++++++-
+ mt_wifi/feature/ft/ft.c            | 3 ++-
+ 4 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_assoc.c b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+index d9eb248..89b54a4 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -1418,6 +1418,9 @@ BOOLEAN PeerAssocReqCmmSanity
+ #endif
+ 			}
+ 
++			if (eid_ptr->Len + 2 > sizeof(ie_lists->RSN_IE))
++				return FALSE;
++
+ 			/* Copy whole RSNIE context */
+ 			NdisMoveMemory(&ie_lists->RSN_IE[0], eid_ptr, eid_ptr->Len + 2);
+ 			ie_lists->RSNIE_Len = eid_ptr->Len + 2;
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index 1cf2473..11bd56a 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -158,7 +158,8 @@ static BOOLEAN ap_peer_auth_sanity(
+ 				break;
+ 
+ 			case IE_RSN:
+-				if (parse_rsn_ie(eid_ptr)) {
++				if (eid_ptr->Len + 2 <= sizeof(pFtInfo->RSN_IE) &&
++				    parse_rsn_ie(eid_ptr)) {
+ 					if (NdisEqualMemory(&eid_ptr->Octet[2], WPA2_OUI, sizeof(WPA2_OUI))) {
+ 						NdisMoveMemory(pFtInfo->RSN_IE, eid_ptr, eid_ptr->Len + 2);
+ 						pFtInfo->RSNIE_Len = eid_ptr->Len + 2;
+diff --git a/mt_wifi/feature/ft/ap_ftkd.c b/mt_wifi/feature/ft/ap_ftkd.c
+index 25e1ecc..b107751 100644
+--- a/mt_wifi/feature/ft/ap_ftkd.c
++++ b/mt_wifi/feature/ft/ap_ftkd.c
+@@ -315,8 +315,13 @@ VOID TYPE_FUNC FT_KDP_EventInform(
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_FT, DBG_LVL_INFO, "ap_ftkd> Queued Events are too much!\n");
+ 		return;
+ 	}
+-
++#else
++	if (ApIdx >= pAd->ApCfg.BssidNum)
++		return;
+ #endif /* FT_KDP_FUNC_SOCK_COMM */
++	if (sizeof(EvtHdr) + EventLen > sizeof(pFtKdp->Content))
++		return;
++
+ 	/* make up event content */
+ 	NdisZeroMemory(&EvtHdr, sizeof(FT_KDP_EVT_HEADER));
+ 	FT_MEM_ALLOC(pAd, &pFtKdp, sizeof(FT_KDP_SIGNAL));
+diff --git a/mt_wifi/feature/ft/ft.c b/mt_wifi/feature/ft/ft.c
+index b8b2390..1eb78ca 100644
+--- a/mt_wifi/feature/ft/ft.c
++++ b/mt_wifi/feature/ft/ft.c
+@@ -286,7 +286,8 @@ BOOLEAN FT_ReqActionParse(
+ 
+ 		case IE_RSN:
+ 		case IE_WPA:
+-			if (parse_rsn_ie(eid_ptr)) {
++			if (eid_ptr->Len + 2 <= sizeof(pFtInfo->RSN_IE) &&
++			    parse_rsn_ie(eid_ptr)) {
+ 				if (NdisEqualMemory(eid_ptr->Octet, WPA1_OUI, sizeof(WPA1_OUI))
+ 					|| NdisEqualMemory(&eid_ptr->Octet[2], WPA2_OUI, sizeof(WPA2_OUI))) {
+ 					NdisMoveMemory(pFtInfo->RSN_IE, eid_ptr, eid_ptr->Len + 2);
+-- 
+2.55.0.windows.3
+

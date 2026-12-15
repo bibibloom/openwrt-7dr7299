@@ -1,0 +1,254 @@
+From 5ae3c9c3e1085fce0dbde9d28e46d700187fd4e6 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 00:44:53 +0800
+Subject: [PATCH 03/22] 042-fix-predictable-key-material (adapted: bn_lib.c
+ cleanup of residual randombyte)
+
+---
+ mt_wifi/common/mlme.c                      | 23 ++------------
+ mt_wifi/common/security/cmm_wpa.c          | 37 +++-------------------
+ mt_wifi/common/security/crypt_biginteger.c | 29 ++---------------
+ mt_wifi/common/security/wpa3/bn_lib.c      | 35 ++------------------
+ 4 files changed, 12 insertions(+), 112 deletions(-)
+
+diff --git a/mt_wifi/common/mlme.c b/mt_wifi/common/mlme.c
+index e4306db..e72b9c3 100644
+--- a/mt_wifi/common/mlme.c
++++ b/mt_wifi/common/mlme.c
+@@ -26,6 +26,7 @@
+ 
+ #include "rt_config.h"
+ #include <stdarg.h>
++#include <linux/random.h>
+ #ifdef DOT11R_FT_SUPPORT
+ #include "ft/ft.h"
+ #endif /* DOT11R_FT_SUPPORT */
+@@ -6274,27 +6275,7 @@ VOID Drop(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+  */
+ UCHAR RandomByte(RTMP_ADAPTER *pAd)
+ {
+-	ULONG i;
+-	UCHAR R, Result;
+-
+-	R = 0;
+-
+-	if (pAd->Mlme.ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&pAd->Mlme.ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (pAd->Mlme.ShiftReg & 0x00000001) {
+-			pAd->Mlme.ShiftReg = ((pAd->Mlme.ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			pAd->Mlme.ShiftReg = pAd->Mlme.ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
+-
+-	return R;
++	return get_random_u8();
+ }
+ 
+ void check_legacy_rates(
+diff --git a/mt_wifi/common/security/cmm_wpa.c b/mt_wifi/common/security/cmm_wpa.c
+index b5c46fd..0d74165 100644
+--- a/mt_wifi/common/security/cmm_wpa.c
++++ b/mt_wifi/common/security/cmm_wpa.c
+@@ -26,6 +26,7 @@
+ 	Paul Lin	03-11-28		Modify for supplicant
+ */
+ #include "rt_config.h"
++#include <linux/random.h>
+ 
+ /* --------------------EddySEC Start---------------- */
+ 
+@@ -1352,16 +1353,16 @@ VOID HKDF_expand_sha512(IN UCHAR *secret,
+ 	========================================================================
+ 
+ 	Routine Description:
+-		Generate random number by software.
++		Generate random bytes for nonces and group key material.
+ 
+ 	Arguments:
+ 		pAd		-	pointer to our pAdapter context
+ 		macAddr	-	pointer to local MAC address
++		random	-	32-byte output buffer
+ 
+ 	Return Value:
+ 
+-	Note:
+-		802.1ii-2004  Annex H.5
++		None
+ 
+ 	========================================================================
+ */
+@@ -1370,35 +1371,7 @@ VOID	GenRandom(
+ 	IN	UCHAR			*macAddr,
+ 	OUT	UCHAR			*random)
+ {
+-	INT		i, curr;
+-	UCHAR	local[80], KeyCounter[32];
+-	UCHAR	result[80];
+-	ULONG	CurrentTime;
+-	UCHAR	prefix[] = {'I', 'n', 'i', 't', ' ', 'C', 'o', 'u', 'n', 't', 'e', 'r'};
+-	/* Zero the related information*/
+-	NdisZeroMemory(result, 80);
+-	NdisZeroMemory(local, 80);
+-	NdisZeroMemory(KeyCounter, 32);
+-
+-	for	(i = 0;	i <	32;	i++) {
+-		/* copy the local MAC address*/
+-		COPY_MAC_ADDR(local, macAddr);
+-		curr =	MAC_ADDR_LEN;
+-		/* concatenate the current time*/
+-		NdisGetSystemUpTime(&CurrentTime);
+-		NdisMoveMemory(&local[curr],  &CurrentTime,	sizeof(CurrentTime));
+-		curr +=	sizeof(CurrentTime);
+-		/* concatenate the last result*/
+-		NdisMoveMemory(&local[curr],  result, 32);
+-		curr +=	32;
+-		/* concatenate a variable */
+-		NdisMoveMemory(&local[curr],  &i,  2);
+-		curr +=	2;
+-		/* calculate the result*/
+-		PRF(KeyCounter, 32, prefix, 12, local, curr, result, 32);
+-	}
+-
+-	NdisMoveMemory(random, result,	32);
++	get_random_bytes(random, 32);
+ }
+ 
+ 
+diff --git a/mt_wifi/common/security/crypt_biginteger.c b/mt_wifi/common/security/crypt_biginteger.c
+index ed994d0..6126824 100644
+--- a/mt_wifi/common/security/crypt_biginteger.c
++++ b/mt_wifi/common/security/crypt_biginteger.c
+@@ -15,6 +15,7 @@
+ #ifndef RT_CFG80211_SUPPORT
+ #include "security/crypt_biginteger.h"
+ #include "rt_config.h"
++#include <linux/random.h>
+ #ifdef LINUX
+ #include <linux/time.h>
+ #endif
+@@ -319,34 +320,9 @@ VOID BigInteger_Print (
+ 	DEBUGPRINT("\n\n");
+ }
+ 
+-static UCHAR randombyte(void)
+-{
+-	ULONG i;
+-	UCHAR R = 0, Result;
+-	static ULONG ShiftReg;
+-
+-	if (ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (ShiftReg & 0x00000001) {
+-			ShiftReg = ((ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			ShiftReg = ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
+-
+-	return R;
+-}
+-
+ INT BigInteger_rand_range(IN BIG_INTEGER * range, INOUT BIG_INTEGER * r)
+ {
+ 	UINT8 *rand = NULL;
+-	UINT32 i;
+ 	UINT32 iter = 0;
+ 	UINT32 range_len = 0;
+ 	BIG_INTEGER *rand_bi = NULL;
+@@ -362,8 +338,7 @@ INT BigInteger_rand_range(IN BIG_INTEGER * range, INOUT BIG_INTEGER * r)
+ 	}
+ 
+ 	for (iter = 0; iter < 100; iter++) {
+-		for (i = 0; i < range_len; i++)
+-			rand[i] = randombyte();
++		get_random_bytes(rand, range_len);
+ 
+ 		hex_dump_with_lvl("rand:", (char *)rand, range_len, DBG_LVL_DEBUG);
+ 		BigInteger_Bin2BI(rand, range_len, &rand_bi);
+diff --git a/mt_wifi/common/security/wpa3/bn_lib.c b/mt_wifi/common/security/wpa3/bn_lib.c
+index b1e7a86..97ce1dc 100644
+--- a/mt_wifi/common/security/wpa3/bn_lib.c
++++ b/mt_wifi/common/security/wpa3/bn_lib.c
+@@ -112,6 +112,7 @@
+ #ifdef DOT11_SAE_OPENSSL_BN
+ 
+ #include "security/bn.h"
++#include <linux/random.h>
+ 
+ static BIGNUM *BN_mod_inverse_no_branch(BIGNUM *in,
+ 						const BIGNUM *a, const BIGNUM *n,
+@@ -6367,37 +6368,10 @@ end:
+ 		return ret;
+ }
+ 
+-static UCHAR randombyte(void)
+-{
+-	ULONG i;
+-	UCHAR R, Result;
+-	static ULONG ShiftReg;
+-	R = 0;
+-
+-	if (ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (ShiftReg & 0x00000001) {
+-			ShiftReg = ((ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			ShiftReg = ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
+-
+-	return R;
+-}
+-
+ static int bnrand(int pseudorand, BIGNUM *rnd, int bits, int top, int bottom)
+ {
+ 	unsigned char *buf = NULL;
+ 	int ret = 0, bit, bytes, mask;
+-	ULONG tim;
+-	UINT32 i;
+ 
+ 	if (bits == 0) {
+ 		if (top != BN_RAND_TOP_ANY || bottom != BN_RAND_BOTTOM_ANY)
+@@ -6421,10 +6395,7 @@ static int bnrand(int pseudorand, BIGNUM *rnd, int bits, int top, int bottom)
+ 	}
+ 
+ 	/* make a random number and set the top and bottom bits */
+-	NdisGetSystemUpTime((ULONG *)(&tim));
+-
+-	for (i = 0; i < bytes; i++)
+-		buf[i] = randombyte();
++	get_random_bytes(buf, bytes);
+ 
+ 	if (pseudorand == 2) {
+ 		/*
+@@ -6434,7 +6405,7 @@ static int bnrand(int pseudorand, BIGNUM *rnd, int bits, int top, int bottom)
+ 		unsigned char c;
+ 
+ 		for (i = 0; i < bytes; i++) {
+-			c = randombyte();
++			c = get_random_u8();
+ 
+ 			if (c >= 128 && i > 0)
+ 				buf[i] = buf[i - 1];
+-- 
+2.55.0.windows.3
+

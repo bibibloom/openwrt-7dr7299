@@ -1,0 +1,136 @@
+From f334f8392987eb6e275ff22cef4910dd4a5ca138 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 01:00:23 +0800
+Subject: [PATCH 21/22] 062-fix-wnm-and-gas-event-allocation (adapted: btm_req
+ sender not applicable)
+
+---
+ mt_wifi/feature/hs_r2/gas.c | 14 ++++++++++++++
+ mt_wifi/feature/hs_r2/wnm.c | 36 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 50 insertions(+)
+
+diff --git a/mt_wifi/feature/hs_r2/gas.c b/mt_wifi/feature/hs_r2/gas.c
+index 9c640ec..779bc54 100644
+--- a/mt_wifi/feature/hs_r2/gas.c
++++ b/mt_wifi/feature/hs_r2/gas.c
+@@ -152,8 +152,15 @@ void wext_send_locationIE_to_daemon_event(PNET_DEV net_dev, const char *location
+ 	u16 buflen = 0;
+ 	char *buf;
+ 
++	if (!net_dev || !location_buf)
++		return;
++	if (location_buf_len > 0xff)
++		return;
++
+ 	buflen = sizeof(*query_data) + location_buf_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 				"Fail to allocate memory!\n");
+@@ -188,8 +195,15 @@ void wext_send_anqp_req_event(PNET_DEV net_dev, const char *peer_mac_addr,
+ 	UINT16 buflen = 0;
+ 	char *buf;
+ 
++	if (!net_dev || !peer_mac_addr || !anqp_req)
++		return;
++	if (anqp_req_len > 0xffff - sizeof(*req_data))
++		return;
++
+ 	buflen = sizeof(*req_data) + anqp_req_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 				"Fail to allocate memory!\n");
+diff --git a/mt_wifi/feature/hs_r2/wnm.c b/mt_wifi/feature/hs_r2/wnm.c
+index 6ec4e46..705f152 100644
+--- a/mt_wifi/feature/hs_r2/wnm.c
++++ b/mt_wifi/feature/hs_r2/wnm.c
+@@ -52,8 +52,15 @@ void wext_send_btm_query_event_newapi(PNET_DEV net_dev, const char *peer_mac_add
+ 	UINT16 buflen = 0;
+ 	char *buf;
+ 
++	if (!net_dev || !peer_mac_addr || !btm_query)
++		return;
++	if (btm_query_len > 0xff - sizeof(*query_data))
++		return;
++
+ 	buflen = sizeof(struct wnm_event) + sizeof(struct btm_query_data) + btm_query_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 			"Fail to allocate memory!\n");
+@@ -88,8 +95,16 @@ void wext_send_btm_query_event(PNET_DEV net_dev, const char *peer_mac_addr,
+ 	struct btm_query_data *query_data;
+ 	UINT16 buflen = 0;
+ 	char *buf;
++
++	if (!net_dev || !peer_mac_addr || !btm_query)
++		return;
++	if (btm_query_len > 0xffff - sizeof(*query_data))
++		return;
++
+ 	buflen = sizeof(*query_data) + btm_query_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 			"Fail to allocate memory!\n");
+@@ -138,8 +153,15 @@ void SendWNMNotifyEvent(PNET_DEV net_dev, const char *peer_mac_addr,
+ 	UINT16 buflen = 0;
+ 	char *buf;
+ 
++	if (!net_dev || !peer_mac_addr || !wnm_req)
++		return;
++	if (wnm_req_len > 0xffff - sizeof(*req_data))
++		return;
++
+ 	buflen = sizeof(*req_data) + wnm_req_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 			"Fail to allocate memory!\n");
+@@ -167,9 +189,15 @@ void wext_send_btm_cfm_event_newapi(PNET_DEV net_dev, const char *peer_mac_addr,
+ 	UINT16 buflen = 0;
+ 	char *buf;
+ 
++	if (!net_dev || !peer_mac_addr || !btm_rsp)
++		return;
++	if (btm_rsp_len > 0xff - sizeof(*rsp_data))
++		return;
+ 
+ 	buflen = sizeof(struct wnm_event) + sizeof(*rsp_data) + btm_rsp_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 			"Fail to allocate memory!\n");
+@@ -201,8 +229,16 @@ void wext_send_btm_cfm_event(PNET_DEV net_dev, const char *peer_mac_addr,
+ 	struct btm_rsp_data *rsp_data;
+ 	UINT16 buflen = 0;
+ 	char *buf;
++
++	if (!net_dev || !peer_mac_addr || !btm_rsp)
++		return;
++	if (btm_rsp_len > 0xffff - sizeof(*rsp_data))
++		return;
++
+ 	buflen = sizeof(*rsp_data) + btm_rsp_len;
+ 	os_alloc_mem(NULL, (UCHAR **)&buf, buflen);
++	if (!buf)
++		return;
+ 	if (buf == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+ 			"Fail to allocate memory!\n");
+-- 
+2.55.0.windows.3
+
