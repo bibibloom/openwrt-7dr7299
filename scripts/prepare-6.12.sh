@@ -97,7 +97,8 @@ for p in \
   048-fix-rrm-neighbor-request-lengths-adapted-full-sa.patch \
   049-fix-wnm-action-validation-adapted-element-bounds.patch \
   050-fix-wnm-and-gas-event-allocation-adapted-btm_req.patch \
-  051-fix-sae-authentication-failure-notification.patch; do
+  051-fix-sae-authentication-failure-notification.patch \
+  052-fix-a4-port-check-and-pmf-auth-port-state.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
