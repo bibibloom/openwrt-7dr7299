@@ -98,7 +98,8 @@ for p in \
   049-fix-wnm-action-validation-adapted-element-bounds.patch \
   050-fix-wnm-and-gas-event-allocation-adapted-btm_req.patch \
   051-fix-sae-authentication-failure-notification.patch \
-  052-fix-a4-port-check-and-pmf-auth-port-state.patch; do
+  052-fix-a4-port-check-and-pmf-auth-port-state.patch \
+  053-fix-sae-cleanup-placement-and-pmf-auth-api.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done

@@ -1,0 +1,81 @@
+From 4c0bddc65fbe8e744011621e73c9d3faaf26d32d Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 04:30:22 +0800
+Subject: [PATCH] 053-fix-sae-cleanup-placement-and-pmf-auth-api (compile fix
+ for run 49619339540)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_auth.c | 33 +++++++++++++++----------------
+ 1 file changed, 16 insertions(+), 17 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index ef88556..5a11b86 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -430,12 +430,6 @@ VOID ap_peer_deauth_action(
+ 
+ 		{
+ 			/*
+-#ifdef DOT11_SAE_SUPPORT
+-			if (pEntry->wdev && pEntry->SecConfig.sae_authenticated &&
+-			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2))
+-				set_sae_instance_removable(&pAd->SaeCfg,
+-					pEntry->wdev->bssid, Addr2);
+-#endif /* DOT11_SAE_SUPPORT */
+ 				Add Hotspot2.0 Rlease 1 Prestested Code
+ 			*/
+ 			BSS_STRUCT	*pMbss = &pAd->ApCfg.MBSSID[pEntry->func_tb_idx];
+@@ -525,6 +519,12 @@ VOID ap_peer_deauth_action(
+ #ifdef CUSTOMISED_MGMT_TRANS_SUPPORT
+ 			pEntry->del_reason = MTK_NL80211_VENDOR_DISC_STA_LEAVE_DEAUTH;
+ #endif
++#ifdef DOT11_SAE_SUPPORT
++			if (pEntry->wdev && pEntry->SecConfig.sae_authenticated &&
++			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2))
++				set_sae_instance_removable(&pAd->SaeCfg,
++					pEntry->wdev->bssid, Addr2);
++#endif /* DOT11_SAE_SUPPORT */
+ 
+ 			MacTableDeleteEntry(pAd, Elem->Wcid, Addr2);
+ 		}
+@@ -761,20 +761,18 @@ VOID ap_peer_auth_req_at_idle_action(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+ 
+ 
+ #ifdef DOT11W_PMF_SUPPORT
+-	if (pEntry && IS_ENTRY_CLIENT(pEntry) && pEntry->SecConfig.PmfCfg.UsePMFConnect &&
+-	    tr_ctl->tr_entry[pEntry->wcid].PortSecured == WPA_802_1X_PORT_SECURED) {
+-		if (pEntry->SecConfig.PmfCfg.SAQueryStatus == SAQ_IDLE) {
+-			pRcvHdr = (PHEADER_802_11)Elem->Msg;
+-			ap_peer_auth_simple_rsp_gen_and_send(pAd, pRcvHdr,
+-				pAuth_info->auth_alg, pAuth_info->auth_seq + 1,
+-				MLME_ASSOC_REJ_TEMPORARILY);
+-			PMF_MlmeSAQueryReq(pAd, pEntry);
+-		}
++	if (pEntry && IS_ENTRY_CLIENT(pEntry) && pEntry->SecConfig.PmfCfg.UsePMFConnect) {
++		STA_TR_ENTRY *pPmfTrEntry = tr_entry_get(pAd, pEntry->wcid);
++
++		if (pPmfTrEntry && pPmfTrEntry->PortSecured == WPA_802_1X_PORT_SECURED) {
++			if (pEntry->SecConfig.PmfCfg.SAQueryStatus == SAQ_IDLE) {
++				ap_peer_auth_simple_rsp_gen_and_send(pAd, wdev,
++					pAuth_info, MLME_ASSOC_REJ_TEMPORARILY);
++				PMF_MlmeSAQueryReq(pAd, pEntry);
++			}
+ #ifdef WAPP_SUPPORT
+-		if (!pAd->CommonCfg.bWappSupportDisabled) {
+ 			status_code = MLME_ASSOC_REJ_TEMPORARILY;
+ 			wapp_auth_fail = MLME_ASSOC_REJ_TEMP;
+-		}
+ #endif /* WAPP_SUPPORT */
+ #ifdef WIFI_DIAG
+ 		diag_conn_error(pAd, apidx, pAuth_info->addr2,
+@@ -785,6 +783,7 @@ VOID ap_peer_auth_req_at_idle_action(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+ 				  pAuth_info->addr2, REASON_CIPHER_SUITE_REJECTED);
+ #endif /* CONN_FAIL_EVENT */
+ 		goto auth_failure;
++		}
+ 	}
+ #endif /* DOT11W_PMF_SUPPORT */
+ 
+-- 
+2.55.0.windows.3
+
