@@ -102,7 +102,8 @@ for p in \
   053-fix-sae-cleanup-placement-and-pmf-auth-api.patch \
   054-fix-sae-removable-call-tree-idioms.patch \
   055-sae-removable-guard-cfg80211.patch \
-  056-fix-wnm-btm-req-length-check-placement.patch; do
+  056-fix-wnm-btm-req-length-check-placement.patch \
+  057-fix-rrm-nr-rsp-buf-check-placement.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done

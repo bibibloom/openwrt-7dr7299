@@ -1,0 +1,26 @@
+From 77448b9e475f68c4487eac9206e14329b0826be4 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 12:07:08 +0800
+Subject: [PATCH] 057-fix-rrm-nr-rsp-buf-check-placement (compile fix for run
+ 49706742104)
+
+---
+ mt_wifi/feature/rrm/rrm.c | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/mt_wifi/feature/rrm/rrm.c b/mt_wifi/feature/rrm/rrm.c
+index a0003cb..65baf13 100644
+--- a/mt_wifi/feature/rrm/rrm.c
++++ b/mt_wifi/feature/rrm/rrm.c
+@@ -1782,8 +1782,6 @@ int rrm_send_nr_rsp_ie(RTMP_ADAPTER *pAd,
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_ERROR,
+ 			"allocate event memory failed \n");
+ 		return NDIS_STATUS_RESOURCES;
+-	if (!buf)
+-		return;
+ 	}
+ 	NdisZeroMemory(pBuf, Len);
+ 	Event = (PNR_EVENT_DATA)pBuf;
+-- 
+2.55.0.windows.3
+
