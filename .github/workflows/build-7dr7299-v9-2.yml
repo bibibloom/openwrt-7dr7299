@@ -127,16 +127,17 @@ jobs:
           # V9.2: the mt_wifi7 driver patch deck must land complete: 26 base
           # (pinned tree) + 1 qos (027) + 028/029 + 24 V9.2 batch = 53 patches.
           n=$(ls package/mtk/drivers/mt_wifi7/patches/*.patch 2>/dev/null | wc -l)
-          [ "$n" -eq 55 ] || { echo "FAIL: expected 55 mt_wifi7 patches, got $n"; exit 1; }
+          [ "$n" -eq 56 ] || { echo "FAIL: expected 56 mt_wifi7 patches, got $n"; exit 1; }
           for p in 042-fix-pmf-session-teardown-on-auth-adapted-SAQuery.patch \
                    046-fix-gas-request-validation-and-peer-setup-adapte.patch \
                    053-fix-sae-cleanup-placement-and-pmf-auth-api.patch \
                    054-fix-sae-removable-call-tree-idioms.patch \
-                   055-sae-removable-guard-cfg80211.patch; do
+                   055-sae-removable-guard-cfg80211.patch \
+                   056-fix-wnm-btm-req-length-check-placement.patch; do
             test -s "package/mtk/drivers/mt_wifi7/patches/$p" \
               || { echo "FAIL: V9.2 batch patch missing: $p"; exit 1; }
           done
-          echo "mt_wifi7 patch deck: 55 patches OK (26 base + 29 ours)"
+          echo "mt_wifi7 patch deck: 56 patches OK (26 base + 30 ours)"
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
           # Lesson: make defconfig silently drops some explicit =y selections.

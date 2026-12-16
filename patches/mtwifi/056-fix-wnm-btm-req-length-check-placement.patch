@@ -1,0 +1,38 @@
+From 3005c03011b24b15e60febe717a701491a4230c0 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 10:01:04 +0800
+Subject: [PATCH] 056-fix-wnm-btm-req-length-check-placement (compile fix for
+ run 49689168053)
+
+---
+ mt_wifi/feature/hs_r2/wnm.c | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/mt_wifi/feature/hs_r2/wnm.c b/mt_wifi/feature/hs_r2/wnm.c
+index 705f152..1ce62e9 100644
+--- a/mt_wifi/feature/hs_r2/wnm.c
++++ b/mt_wifi/feature/hs_r2/wnm.c
+@@ -2967,10 +2967,6 @@ INT Send_BTM_Rsp(
+ 			break;
+ 		}
+ 	}
+-	/* Category, action, dialog token, request mode, timer and validity interval. */
+-	if (Elem->MsgLen < sizeof(HEADER_802_11) + 7)
+-		return;
+-
+ 	RTMP_SEM_EVENT_UP(&pWNMCtrl->BTMPeerListLock);
+ 	if (!IsFound) {
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_ERROR,
+@@ -3210,6 +3206,9 @@ static VOID ReceiveBTMReq(IN PRTMP_ADAPTER pAd,
+ 	enum bss_trans_mgmt_status_code status;
+ 
+ 	MTWF_DBG(NULL, DBG_CAT_PROTO, CATPROTO_WNM, DBG_LVL_INFO, "\n");
++	/* Category, action, dialog token, request mode, timer and validity interval. */
++	if (Elem->MsgLen < sizeof(HEADER_802_11) + 7)
++		return;
+ 	for (loop = 0; loop < pAd->MSTANum; loop++) {
+ 		if (MAC_ADDR_EQUAL(WNMFrame->Hdr.Addr1, pAd->StaCfg[loop].wdev.if_addr)) {
+ 			pWNMCtrl = &pAd->StaCfg[loop].WNMCtrl;
+-- 
+2.55.0.windows.3
+
