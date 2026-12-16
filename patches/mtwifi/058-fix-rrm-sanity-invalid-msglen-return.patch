@@ -1,0 +1,26 @@
+From c7c43c32932427817ef6ee2d5ce4348a7247e027 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 14:41:42 +0800
+Subject: [PATCH] 058-fix-rrm-sanity-invalid-msglen-return (compile fix for run
+ 49719743198)
+
+---
+ mt_wifi/feature/rrm/rrm_sanity.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mt_wifi/feature/rrm/rrm_sanity.c b/mt_wifi/feature/rrm/rrm_sanity.c
+index 2e796ad..1ddc71b 100644
+--- a/mt_wifi/feature/rrm/rrm_sanity.c
++++ b/mt_wifi/feature/rrm/rrm_sanity.c
+@@ -72,7 +72,7 @@ BOOLEAN RRM_PeerNeighborReqSanity(
+ 	else {
+ 		MTWF_DBG(pAd, DBG_CAT_PROTO, CATPROTO_RRM, DBG_LVL_ERROR,
+ 				"MsgLen is invalid: %llu\n", MsgLen);
+-		return result;
++		return FALSE;
+ 	}
+ 
+ 	pFramePtr += 1;
+-- 
+2.55.0.windows.3
+
