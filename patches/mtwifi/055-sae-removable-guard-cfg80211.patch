@@ -1,0 +1,35 @@
+From 546b3f8218ea9138811548196593c586134b5cdf Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Wed, 16 Dec 2026 08:57:44 +0800
+Subject: [PATCH] 055-sae-removable-guard-cfg80211 (compile fix for run
+ 49670249906)
+
+---
+ mt_wifi/common/fsm/ap_mgmt_auth.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/mt_wifi/common/fsm/ap_mgmt_auth.c b/mt_wifi/common/fsm/ap_mgmt_auth.c
+index bb8db2c..7a3c051 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_auth.c
++++ b/mt_wifi/common/fsm/ap_mgmt_auth.c
+@@ -519,7 +519,7 @@ VOID ap_peer_deauth_action(
+ #ifdef CUSTOMISED_MGMT_TRANS_SUPPORT
+ 			pEntry->del_reason = MTK_NL80211_VENDOR_DISC_STA_LEAVE_DEAUTH;
+ #endif
+-#ifdef DOT11_SAE_SUPPORT
++#if defined(DOT11_SAE_SUPPORT) && !defined(RT_CFG80211_SUPPORT)
+ 			if (IS_AKM_WPA3PSK(pEntry->SecConfig.AKMMap) &&
+ 			    MAC_ADDR_EQUAL(pEntry->Addr, Addr2)) {
+ 				struct __SAE_CFG *sae_cfg =
+@@ -528,7 +528,7 @@ VOID ap_peer_deauth_action(
+ 				set_sae_instance_removable(sae_cfg,
+ 					pEntry->wdev->bssid, Addr2);
+ 			}
+-#endif /* DOT11_SAE_SUPPORT */
++#endif /* DOT11_SAE_SUPPORT && !RT_CFG80211_SUPPORT */
+ 
+ 			MacTableDeleteEntry(pAd, Elem->Wcid, Addr2);
+ 		}
+-- 
+2.55.0.windows.3
+
