@@ -1,0 +1,69 @@
+From f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f901 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Fri, 18 Dec 2026 15:10:00 +0800
+Subject: [PATCH] 059-noop-cfg80211-os-reg-hint (fix country switch showing
+ intersected regdom "98")
+
+The MTK vendor set-country handler enqueues CMDTHREAD_REG_HINT after
+every DAT apply. CFG80211OS_RegHint() turned that into a kernel
+regulatory_hint() (NL80211_REGDOM_SET_BY_DRIVER), which races with
+hostapd's REQ_SET_REG user-space regdom request. On 6.12 cfg80211,
+conflicting requests are intersected and the kernel hardcodes the
+intersected regdom alpha2 as "98" (regdom_intersect(),
+net/wireless/reg.c). LuCI reads GET_REG per device and shows
+"country 98"; every later user hint keeps intersecting with the
+poisoned global, so switching the country back never restored a real
+alpha2 (PA -> 98, then CN stuck at 98).
+
+The closed driver builds its channel/power tables from the DAT
+(CountryCode/CountryRegion) and does not consume the kernel regdom.
+Drop the driver-side kernel hint and leave the kernel regulatory side
+to hostapd as the single hint source. This mirrors
+CFG80211OS_RegHint11D(), which upstream already reduced to a no-op.
+
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_util.c b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+index cb74944..9c4f379 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_util.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+@@ -175,20 +175,30 @@ VOID CFG80211OS_RegHint(
+ 	IN UCHAR *pCountryIe,
+ 	IN ULONG CountryIeLen)
+ {
+-	CFG80211_CB *pCfg80211_CB = (CFG80211_CB *)pCB;
+-
+-	MTWF_DBG(NULL, DBG_CAT_CFG80211, CATCFG80211_CMM, DBG_LVL_INFO,
+-				"crda> regulatory domain hint: %c%c\n",
+-				 pCountryIe[0], pCountryIe[1]);
+-
+-	if ((pCfg80211_CB->pCfg80211_Wdev == NULL) || (pCountryIe == NULL)) {
++	if (pCountryIe == NULL) {
+ 		MTWF_DBG(NULL, DBG_CAT_CFG80211, CATCFG80211_CMM, DBG_LVL_ERROR,
+ 			"crda> regulatory domain hint not support!\n");
+ 		return;
+ 	}
+ 
+-	/* hints a country IE as a regulatory domain "without" channel/power info. */
+-	regulatory_hint(pCfg80211_CB->pCfg80211_Wdev->wiphy, (const char *)pCountryIe);
++	/*
++	 * Do NOT hint this country into the kernel regulatory core.
++	 * The vendor set-country path fires this after every DAT apply; the
++	 * resulting SET_BY_DRIVER hint conflicts with hostapd's REQ_SET_REG
++	 * user request and 6.12 cfg80211 then marks the global regdom as
++	 * intersected (alpha2 "98", see regdom_intersect() in
++	 * net/wireless/reg.c). LuCI displays GET_REG as "country 98" and any
++	 * later user hint keeps intersecting with the poisoned global, so a
++	 * country switch never restores a real alpha2.
++	 * The driver builds its channel/power tables from the DAT
++	 * (CountryCode/CountryRegion) and does not consume the kernel regdom;
++	 * the kernel side is left to hostapd as the single hint source.
++	 * This mirrors CFG80211OS_RegHint11D() above, which upstream already
++	 * reduced to a no-op.
++	 */
++	MTWF_DBG(NULL, DBG_CAT_CFG80211, CATCFG80211_CMM, DBG_LVL_INFO,
++				"crda> regulatory domain hint skipped: %c%c\n",
++				 pCountryIe[0], pCountryIe[1]);
+ }
+ 
+ 
+-- 
+2.55.0.windows.3

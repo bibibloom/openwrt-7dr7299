@@ -1,0 +1,272 @@
+name: Build TP-Link 7DR7299 6.12 (V9.3 = V9.2 + HNAT default-on + country-98 regdom fix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: '默认后台管理 IP'
+        required: false
+        default: '192.168.6.1'
+      release_tag:
+        description: 'Release 标签（仅在 publish_release 为 true 时使用）'
+        required: false
+        default: 'v9.3-19216861'
+      publish_release:
+        description: '是否同时发布公开 Release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  BASE_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+  BASE_REV: dca94685cd73309b9902b1976aab4b2deccf86eb
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout firmware recipes
+        uses: actions/checkout@v4
+        with:
+          path: firmware-7dr7299
+
+      - name: Free up runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Clone pinned 6.12 Wi-Fi 7 base tree
+        run: |
+          git init openwrt-6.12
+          git -C openwrt-6.12 fetch --depth=1 "$BASE_REPO" "$BASE_REV"
+          git -C openwrt-6.12 checkout --detach FETCH_HEAD
+          git -C openwrt-6.12 log -1 --oneline
+
+      - name: Apply recipes (feeds, board port, packages, default IP)
+        working-directory: openwrt-6.12
+        env:
+          LAN_IP: ${{ inputs.lan_ip || '192.168.6.1' }}
+          GIT_TERMINAL_PROMPT: '0'
+          CONFIG_OVERLAY: configs/7dr7299-v9.2.config
+          CFG_UCODE_DAT_FALLBACK: '1'
+        run: |
+          echo "== stage 1/5: diy-part1 =="
+          bash ../firmware-7dr7299/scripts/diy-part1.sh
+          echo "== stage 2/5: feeds update =="
+          ./scripts/feeds update -a || ./scripts/feeds update -a
+          # feeds install -a returns nonzero whenever ANY feed package fails to
+          # link, even ones this image never selects (upstream feed drift: base
+          # feeds track branch tips). Install feed-by-feed to name the offender
+          # but keep going; correctness is enforced below by asserting that the
+          # critical packages actually landed, and later steps verify the image.
+          feeds_rc=0
+          echo "== stage 3/5: feeds install =="
+          # Feed names come from feeds.conf.default (field 2 of src-* lines).
+          # NOTE: `scripts/feeds list` lists PACKAGES, not feeds — iterating it
+          # caused run 48879226973 to re-scan everything once per package.
+          while read -r f; do
+            echo "-- feed $f --"
+            if ! timeout 600 ./scripts/feeds install -p "$f" -a; then
+              feeds_rc=1
+              echo "::warning::feed '$f' did not install cleanly (unused package may have failed to link)"
+            fi
+          done < <(awk '$1 ~ /^src-/ {print $2}' feeds.conf.default)
+          echo "feeds install finished with rc=$feeds_rc"
+          # Critical packages must exist before defconfig, otherwise defconfig
+          # would silently drop them from the image.
+          for p in package/feeds/luci/luci-base \
+                   package/feeds/luci/luci-mod-admin-full \
+                   package/feeds/luci/luci-compat \
+                   package/feeds/luci/luci-lib-jsonc \
+                   package/feeds/packages/curl; do
+            test -e "$p" || { echo "MISSING critical feed package: $p"; exit 1; }
+          done
+          echo "critical feed packages present"
+          echo "== stage 4/5: prepare-6.12.sh =="
+          # bash -x: run 48916358857 died here silently in 0.7s; the trace will
+          # name the exact failing command.
+          timeout 900 bash -x ../firmware-7dr7299/scripts/prepare-6.12.sh \
+            || { echo "PREPARE-FAILED rc=$?"; exit 1; }
+          # V9 bake-ins: NTP (fix apk certificate-not-yet-valid) + daeuniverse feed/key.
+          grep -q 'ntp.aliyun.com' files/etc/uci-defaults/96-7dr7299-ntp-feed.sh \
+            || { echo 'FAIL: NTP preconfigure missing'; exit 1; }
+          grep -q '@daeuniverse https://openwrt.daeuniverse.org/25.12/' files/etc/uci-defaults/96-7dr7299-ntp-feed.sh \
+            || { echo 'FAIL: daeuniverse feed preconfigure missing'; exit 1; }
+          test -s files/etc/apk/keys/daeuniverse.pem \
+            || { echo 'FAIL: daeuniverse public key missing'; exit 1; }
+          # Offline first-boot clock floor must exist before the WAN is up.
+          test -x files/etc/init.d/95-7dr7299-clock-floor \
+            || { echo 'FAIL: clock floor init script missing'; exit 1; }
+          grep -q 'START=01' files/etc/init.d/95-7dr7299-clock-floor \
+            || { echo 'FAIL: clock floor must run before network/apk'; exit 1; }
+          # An /etc/init.d script without an /etc/rc.d/S* symlink never runs.
+          test -L files/etc/rc.d/S0195-7dr7299-clock-floor \
+            || { echo 'FAIL: clock floor not enabled at boot'; exit 1; }
+          # V9.3: HNAT default-on uci-defaults (LuCI hw-offload toggle must work).
+          test -s files/etc/uci-defaults/94-7dr7299-hnat.sh \
+            || { echo 'FAIL: 94-7dr7299-hnat.sh missing'; exit 1; }
+          grep -q "fastpath='mediatek_hnat'" files/etc/uci-defaults/94-7dr7299-hnat.sh \
+            || { echo 'FAIL: HNAT fastpath not configured'; exit 1; }
+          # V9.3: the mt_wifi7 driver patch deck must land complete: 26 base
+          # (pinned tree) + 1 qos (027) + 028/029 + 30 batch (030-059) = 59 patches.
+          n=$(ls package/mtk/drivers/mt_wifi7/patches/*.patch 2>/dev/null | wc -l)
+          [ "$n" -eq 59 ] || { echo "FAIL: expected 59 mt_wifi7 patches, got $n"; exit 1; }
+          for p in 042-fix-pmf-session-teardown-on-auth-adapted-SAQuery.patch \
+                   046-fix-gas-request-validation-and-peer-setup-adapte.patch \
+                   053-fix-sae-cleanup-placement-and-pmf-auth-api.patch \
+                   054-fix-sae-removable-call-tree-idioms.patch \
+                   055-sae-removable-guard-cfg80211.patch \
+                   056-fix-wnm-btm-req-length-check-placement.patch \
+                   057-fix-rrm-nr-rsp-buf-check-placement.patch \
+                   058-fix-rrm-sanity-invalid-msglen-return.patch \
+                   059-noop-cfg80211-os-reg-hint-country-98-fix.patch; do
+            test -s "package/mtk/drivers/mt_wifi7/patches/$p" \
+              || { echo "FAIL: mtwifi batch patch missing: $p"; exit 1; }
+          done
+          echo "mt_wifi7 patch deck: 59 patches OK (26 base + 33 ours)"
+          echo "== stage 5/5: make defconfig =="
+          timeout 600 make defconfig
+          # Lesson: make defconfig silently drops some explicit =y selections.
+          # Assert EVERY built-in kmod this variant relies on BEFORE the long
+          # compile, so a dropped config fails in seconds instead of at install.
+          for p in kmod-oaf kmod-sched-cake kmod-ipt-ipopt \
+                   kmod-nfnetlink-queue kmod-nft-queue kmod-sched-bpf; do
+            grep -qx "CONFIG_PACKAGE_$p=y" .config \
+              || { echo "FAIL: CONFIG_PACKAGE_$p dropped by defconfig"; exit 1; }
+          done
+          grep -qx 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config \
+            || { echo 'FAIL: BTF config dropped by defconfig'; exit 1; }
+          # V9.1 new: ftrace function + dynamic tracing (honk optional UDP
+          # receive-trace). Kconfig deps: FUNCTION_TRACER <- FTRACE (V9 already
+          # has =y); DYNAMIC_FTRACE <- FUNCTION_TRACER. Assert both survived
+          # defconfig, otherwise Kconfig resolution dropped them.
+          grep -qx 'CONFIG_KERNEL_FUNCTION_TRACER=y' .config \
+            || { echo 'FAIL: CONFIG_KERNEL_FUNCTION_TRACER dropped by defconfig'; exit 1; }
+          grep -qx 'CONFIG_KERNEL_DYNAMIC_FTRACE=y' .config \
+            || { echo 'FAIL: CONFIG_KERNEL_DYNAMIC_FTRACE dropped by defconfig'; exit 1; }
+          echo "=== key .config entries ==="
+          grep -E 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-7dr7299-v1|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-tun|CONFIG_USE_APK|CONFIG_PACKAGE_apk|CONFIG_KERNEL_FUNCTION_TRACER|CONFIG_KERNEL_DYNAMIC_FTRACE|CONFIG_PACKAGE_(luci-app-passwall|smartdns|ddns-go|luci-app-upnp|luci-app-diskman|luci-app-samba4)' .config || true
+
+      - name: Download source packages
+        working-directory: openwrt-6.12
+        run: |
+          make download -j8 || make download -j1
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: openwrt-6.12
+        run: |
+          echo "Compiling with $(nproc) threads..."
+          make -j$(nproc) || make -j1 V=s
+
+      # Run before verification so a broken verifier can never cost us the
+      # already-compiled image (the previous run failed only on a bad apk name).
+      - name: Organize output firmware
+        id: organize
+        working-directory: openwrt-6.12
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/release_files"
+          find bin/targets/mediatek/filogic -maxdepth 1 -type f \
+            \( -name '*7dr7299*.itb' -o -name '*7dr7299*.manifest' \
+               -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
+          # V8: appfilter + luci-app-oaf are =m packages: OpenWrt builds them as
+          # standalone .apk files but does NOT install them into the image. Ship
+          # them as OAF-plugin attachments for on-demand installation.
+          echo "=== OAF plugin APKs (=m build artifacts) ==="
+          find bin/packages -type f \( -name 'appfilter-*.apk' -o -name 'luci-app-oaf-*.apk' \) -print
+          find bin/packages -type f \( -name 'appfilter-*.apk' -o -name 'luci-app-oaf-*.apk' \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/release_files/" \;
+          ls -lh "$GITHUB_WORKSPACE/release_files/"
+          echo "tag=${{ inputs.release_tag || 'v9.2-19216861' }}" >> "$GITHUB_OUTPUT"
+          echo "=== apk/keyring packages in manifest ==="
+          grep -E '^(apk(-openssl|-mbedtls)?|openwrt-keyring|opkg[^ ]*) - ' \
+            bin/targets/mediatek/filogic/*-tplink_tl-7dr7299-v1-squashfs-sysupgrade.manifest || true
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7dr7299-v9.3-firmware
+          path: release_files/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Verify image, manifest and default IP
+        working-directory: openwrt-6.12
+        run: |
+          bash ../firmware-7dr7299/scripts/verify-firmware.sh 6.12
+          uci_defaults=files/etc/uci-defaults/99-7dr7299-settings
+          grep -q "ipaddr='${{ inputs.lan_ip || '192.168.6.1' }}/24'" "$uci_defaults"
+          grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
+          echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
+
+      - name: Verify V9.2 FIT, BTF, ftrace, kmod-oaf, SQM + honk kmods
+        working-directory: openwrt-6.12
+        run: |
+          image=$(echo bin/targets/mediatek/filogic/*-tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb)
+          manifest="${image%-squashfs-sysupgrade.itb}.manifest"
+          # Every vermagic-bound kmod this image must ship (SQM + honk + OAF).
+          for p in kmod-oaf kmod-sched-cake kmod-ipt-ipopt \
+                   kmod-nfnetlink-queue kmod-nft-queue kmod-sched-bpf; do
+            grep -q "^$p - " "$manifest" || { echo "FAIL: $p missing from manifest"; exit 1; }
+            grep -qx "CONFIG_PACKAGE_$p=y" .config || { echo "FAIL: CONFIG_PACKAGE_$p not selected"; exit 1; }
+          done
+          # Userspace plugins must NOT be built in (installed from feeds later).
+          for p in luci-app-sqm honk luci-app-honk; do
+            grep -q "^$p - " "$manifest" && { echo "FAIL: $p must be installed from a feed"; exit 1; } || true
+          done
+          # Regression guard for run 49125889784: the upstream v3 cfg-ucode
+          # overlay broke WiFi; the pinned v4 package must stay in the image.
+          grep -qx 'mtwifi-cfg-ucode - 4-r1' "$manifest" || { echo "FAIL: expected pinned mtwifi-cfg-ucode 4-r1 in manifest"; exit 1; }
+          if grep -q '^wireless-tools - ' "$manifest"; then echo 'FAIL: wireless-tools should not be needed by v4 cfg-ucode'; exit 1; fi
+          # V9.1: the two new kernel ftrace options must land in config.buildinfo.
+          grep -qx 'CONFIG_KERNEL_FUNCTION_TRACER=y' bin/targets/mediatek/filogic/config.buildinfo \
+            || { echo 'FAIL: CONFIG_KERNEL_FUNCTION_TRACER missing from config.buildinfo'; exit 1; }
+          grep -qx 'CONFIG_KERNEL_DYNAMIC_FTRACE=y' bin/targets/mediatek/filogic/config.buildinfo \
+            || { echo 'FAIL: CONFIG_KERNEL_DYNAMIC_FTRACE missing from config.buildinfo'; exit 1; }
+          python3 ../firmware-7dr7299/scripts/verify-v8-lzma.py \
+            "$image" "$manifest" bin/targets/mediatek/filogic/config.buildinfo \
+            "$GITHUB_WORKSPACE/release_files"
+
+      - name: Publish V9.3 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v9.3-${{ github.run_number }}
+          name: "TL-7DR7299 V9.3 (V9.2 + HNAT default-on + country-98 regdom fix)"
+          body: |
+            - 内核：Linux 6.12 + MT7992 闭源驱动，FIT kernel compression 改为 LZMA
+            - BTF：开启 CONFIG_KERNEL_DEBUG_INFO_BTF，供 honk / BPF CO-RE 使用
+            - ftrace（V9.1）：CONFIG_KERNEL_FUNCTION_TRACER=y + CONFIG_KERNEL_DYNAMIC_FTRACE=y（honk 可选 native-api trace 需要）
+            - 驱动补丁：mt_wifi7 补丁 deck 共 59 个（26 底座 + 33 自有，030-059）——V9.2 合入 chasey-dev 25.12 安全/健壮性批次（22 项修复，含 ReceiveGASInitReq Buf 未分配休眠 bug）
+            - 国家码修复（V9.3 新增，059）：CFG80211OS_RegHint 改为 no-op——闭源驱动在每次 set-country 后向内核 hint 国家，与 hostapd 的用户态请求在 6.12 cfg80211 中冲突求交集，global regdom 被硬编码为 "98"，LuCI 显示"国家: 98"且切回 CN 不生效。修后内核 regdom 只由 hostapd 单一来源设置，LuCI 国家切换/显示恢复正常（6088 237 固件对照正常）
+            - OAF：固件内置 kmod-oaf（vermagic 匹配）；appfilter + luci-app-oaf 作为 apk 附件按需后装，不装则 HNAT 保持全速
+            - SQM：内置 kmod-sched-cake + kmod-ipt-ipopt（luci-app-sqm 插件从 LuCI 软件页后装）
+            - honk：内置 kmod-nfnetlink-queue + kmod-nft-queue + kmod-sched-bpf（honk 用户态从预置 daeuniverse 源后装）
+            - 时间：预置 ntp.aliyun.com / time.cloudflare.com；mtwifi-cfg-ucode 保持 v4（4-r1）
+            - 硬件流量卸载修复（V9.3 新增）：补回 turboacc uci-defaults（94-7dr7299-hnat.sh），开机默认 fastpath=mediatek_hnat（HNAT+WHNAT），LuCI「硬件流量卸载」开箱生效；需 OAF 应用过滤时请在 turboacc 页选软件卸载（HNAT 绕过 netfilter，与 OAF 互斥，同 237 固件行为）
+            - 默认后台：`http://${{ inputs.lan_ip || '192.168.6.1' }}`（root，空密码）
+            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py + defconfig/manifest 双重断言 + ftrace 两项 + 59 补丁计数断言均通过
+          files: release_files/*

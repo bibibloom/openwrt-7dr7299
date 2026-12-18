@@ -104,7 +104,8 @@ for p in \
   055-sae-removable-guard-cfg80211.patch \
   056-fix-wnm-btm-req-length-check-placement.patch \
   057-fix-rrm-nr-rsp-buf-check-placement.patch \
-  058-fix-rrm-sanity-invalid-msglen-return.patch; do
+  058-fix-rrm-sanity-invalid-msglen-return.patch \
+  059-noop-cfg80211-os-reg-hint-country-98-fix.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
@@ -316,6 +317,38 @@ fi
 exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/98-7dr7299-ipfull.sh
+
+# V9.3: hardware NAT (HNAT + WiFi WHNAT) enabled by default, matching the 237
+# firmware's first-boot behaviour. The base ships turboacc's init script whose
+# start_service() turns HNAT OFF unless turboacc.config.fastpath is set to
+# mediatek_hnat (S90turboacc writes 0 to /sys/kernel/debug/hnat/hook_toggle
+# when fastpath is unset). padavanonly's tree enables it via a uci-defaults
+# auto-detect script (root/etc/uci-defaults/turboacc); chasey's base dropped
+# that script, so on stock V9.2 HNAT is switched off on every boot and the
+# LuCI firewall "hardware flow offloading" toggle is a no-op for Wi-Fi flows:
+# the nft flowtable hw-offload path binds flow blocks on netdevs, which the
+# closed mt_wifi7 driver does not support — only HNAT+WHNAT (mtkhnat.ko +
+# kmod-mtk_wed + WARP) can accelerate WLAN<->WAN flows on this platform.
+# NOTE: hardware offload bypasses netfilter, so users who install the OAF
+# plugin and enable application filtering must turn HNAT off (either select
+# "软件流量卸载"/无 on the LuCI turboacc page or set
+# turboacc.config.fastpath='none') — same trade-off as before, user's choice.
+cat > files/etc/uci-defaults/94-7dr7299-hnat.sh <<'EOF'
+#!/bin/sh
+if [ -e "/lib/modules/$(uname -r)/mtkhnat.ko" ]; then
+  uci -q set turboacc.config.fastpath='mediatek_hnat'
+  uci -q set turboacc.config.fastpath_mh_bind_rate='30'
+  uci -q set turboacc.config.fastpath_mh_update_nfct='0'
+  uci -q commit turboacc
+fi
+exit 0
+EOF
+chmod 0755 files/etc/uci-defaults/94-7dr7299-hnat.sh
+
+# 5G default stays 160MHz (52/EHT160): beacon 50ms and DAT 80MHz patches were
+# evaluated on-device 2026-12-18 and rejected (beacon interval does not move
+# PHY-layer retrans; 160MHz kept for peak throughput, weak-link clients may
+# still see the retry storm — revisit only if user opts for ch36/EHT80 later).
 
 # V8: OAF's userspace plugin (appfilter + luci-app-oaf) is now shipped as an
 # optional APK attachment instead of being built in. oaf.ko is compiled into
