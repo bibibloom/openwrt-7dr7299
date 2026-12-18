@@ -1,0 +1,60 @@
+From 9d3c2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c01 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Fri, 18 Dec 2026 20:50:00 +0800
+Subject: [PATCH] nl80211: query the per-wiphy regdom in get_country
+
+nl80211_get_country() asked for the kernel global regulatory domain,
+so with multiple radios every band displayed the same country (and a
+merged global regdom shows up as alpha2 "98"). Look up the wiphy index
+of the interface first and query GET_REG for that wiphy, falling back
+to the old per-device/global query when the wiphy has no regdom of its
+own. Verified on TL-7DR7299 (mt7992 2G/5G): ra0 -> PA, rai0 -> AU.
+
+Signed-off-by: rebase <rebase@local>
+---
+index 3be2970..8b2e87f 100644
+--- a/iwinfo_nl80211.c
++++ b/iwinfo_nl80211.c
+@@ -3296,8 +3296,40 @@ static int nl80211_get_country_cb(struct nl_msg *msg, void *arg)
+ 	return NL_SKIP;
+ }
+ 
++static int nl80211_get_wiphy_cb(struct nl_msg *msg, void *arg)
++{
++	int *wiphy = arg;
++	struct nlattr **attr = nl80211_parse(msg);
++
++	if (attr[NL80211_ATTR_WIPHY])
++		*wiphy = (int)nla_get_u32(attr[NL80211_ATTR_WIPHY]);
++
++	return NL_SKIP;
++}
++
+ static int nl80211_get_country(const char *ifname, char *buf)
+ {
++	struct nl80211_msg_conveyor *cv;
++	int wiphy = -1;
++
++	/* Prefer the per-wiphy regdom so multiple radios can each report
++	   their own country code instead of all showing the kernel global
++	   regdom (which may be a merged artifact like alpha2 "98"). */
++	if (nl80211_is_ifname(ifname))
++	{
++		cv = nl80211_msg(ifname, NL80211_CMD_GET_INTERFACE, 0);
++		if (cv && !nl80211_send(cv, nl80211_get_wiphy_cb, &wiphy) &&
++		    wiphy >= 0)
++		{
++			char phy[16];
++
++			snprintf(phy, sizeof(phy), "phy%d", wiphy);
++			if (!nl80211_request(phy, NL80211_CMD_GET_REG, 0,
++			                     nl80211_get_country_cb, buf) && buf[0])
++				return 0;
++		}
++	}
++
+ 	if (nl80211_request(ifname, NL80211_CMD_GET_REG, 0,
+ 	                    nl80211_get_country_cb, buf))
+ 		return -1;
+-- 
+2.55.0.windows.3

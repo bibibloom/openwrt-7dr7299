@@ -56,6 +56,39 @@ else
   grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
 fi
 
+# V9.4: kernel + package source fixes.
+# 1) 999-ppe-46: refuse nft flowtable hw offload while the vendor mtkhnat
+#    driver owns the PPE. Without it, selecting 硬件流量分载 (fw4
+#    flow_offloading_hw) oopses in mtk_flow_offload_replace and the box
+#    reboots (ramoops: workqueue nf_ft_offload_add, fatal exception on
+#    MT7988); with it fw4 applies cleanly, the flowtable falls back to its
+#    software path and HNAT keeps doing the real hw acceleration.
+# 2) 110: libiwinfo per-wiphy regdom query so 2.4G/5G each display their own
+#    country code instead of the merged kernel global regdom ("98").
+KPATCH="target/linux/mediatek/patches-6.12"
+test -d "$KPATCH" || { echo "FAIL: $KPATCH missing"; exit 1; }
+ls "$KPATCH" | grep -q '^999-ppe-45' \
+  || { echo "FAIL: base 999-ppe-45 missing (sort-order anchor)"; exit 1; }
+sed 's/\r$//' "$project/patches/6.12/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch" \
+  > "$KPATCH/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch"
+grep -q 'mtk_flow_hnat_enabled' "$KPATCH/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch" \
+  || { echo "FAIL: 999-ppe-46 content broken"; exit 1; }
+sed 's/\r$//' "$project/patches/6.12/110-nl80211-get-country-per-wiphy.patch" \
+  > package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch
+test -s package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch \
+  || { echo "FAIL: iwinfo 110 patch missing"; exit 1; }
+grep -q 'nl80211_get_wiphy_cb' package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch \
+  || { echo "FAIL: iwinfo 110 patch content broken"; exit 1; }
+
+# V9.4: wifi-scripts ucode iwinfo get_country per-wiphy (same logic as the
+# libiwinfo patch; keeps CLI/ucode consumers consistent with LuCI).
+IWUC="package/network/config/wifi-scripts/files-ucode/usr/share/ucode/iwinfo.uc"
+test -f "$IWUC" || { echo "FAIL: $IWUC missing"; exit 1; }
+cp "$project/overlay/iwinfo-per-phy-country/iwinfo.uc" "$IWUC"
+grep -q 'NL80211_CMD_GET_INTERFACE' "$IWUC" \
+  || { echo "FAIL: iwinfo.uc overlay broken"; exit 1; }
+echo "V9.4 kernel/iwinfo per-wiphy country + mtkhnat flowtable guard installed"
+
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
 # vendor action frames are dropped silently (see patches/mtwifi/).

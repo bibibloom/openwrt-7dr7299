@@ -1,0 +1,73 @@
+From 8e2f1a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e90 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Fri, 18 Dec 2026 20:40:00 +0800
+Subject: [PATCH] 999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active
+
+The vendor mtkhnat driver owns the PPE when enabled in DT and
+accelerates flows through its netfilter hooks. On MT7988 (TL-7DR7299)
+with HNAT active, feeding the same flows into the mtk_ppe tc-block hw
+offload path (nft flowtable flags offload) crashes the kernel:
+workqueue nf_ft_offload_add oopses in mtk_flow_offload_replace and the
+box reboots within seconds of fw4 enabling hardware flow offload.
+
+Guard mtk_flow_offload_cmd() so the mtk_ppe path returns -EOPNOTSUPP
+whenever the mtk-hnat DT node is available. nft flowtables then keep
+working through their software path and fw4 applies cleanly, while
+HNAT continues to provide the real hardware acceleration. This mirrors
+the MTK SDK's compile-time mutual exclusion between HNAT and the
+mtk_ppe flowtable, which is ineffective here because HNAT is built as
+a module.
+
+---
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+index 9b106e4..cec9fd4 100644
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+@@ -7,6 +7,7 @@
+ #include <linux/rhashtable.h>
+ #include <linux/ip.h>
+ #include <linux/ipv6.h>
++#include <linux/of.h>
+ #include <net/flow_offload.h>
+ #include <net/pkt_cls.h>
+ #include <net/netfilter/nf_conntrack_acct.h>
+@@ -1008,11 +1009,37 @@ mtk_flow_offload_stats(struct mtk_eth *eth, struct flow_cls_offload *f)
+ 
+ static DEFINE_MUTEX(mtk_flow_offload_mutex);
+ 
++/*
++ * When the vendor mtkhnat driver is enabled in DT it owns the PPE and
++ * accelerates flows through its netfilter hooks. Feeding the same flows
++ * into the mtk_ppe tc-block hw offload path crashes the kernel (oops in
++ * mtk_flow_offload_replace via flow_offload_work_handler, observed on
++ * MT7988 with HNAT active), so refuse hw offload gracefully instead:
++ * nft flowtables keep working through their software path while HNAT
++ * continues to provide the real hardware acceleration.
++ */
++static bool mtk_flow_hnat_enabled(void)
++{
++	struct device_node *np;
++	bool enabled = false;
++
++	np = of_find_compatible_node(NULL, NULL, "mediatek,mtk-hnat");
++	if (np) {
++		enabled = of_device_is_available(np);
++		of_node_put(np);
++	}
++
++	return enabled;
++}
++
+ int mtk_flow_offload_cmd(struct mtk_eth *eth, struct flow_cls_offload *cls,
+ 			 int ppe_index)
+ {
+ 	int err;
+ 
++	if (mtk_flow_hnat_enabled())
++		return -EOPNOTSUPP;
++
+ 	mutex_lock(&mtk_flow_offload_mutex);
+ 	switch (cls->command) {
+ 	case FLOW_CLS_REPLACE:
+-- 
+2.55.0.windows.3
