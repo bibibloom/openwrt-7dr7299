@@ -60,15 +60,30 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           git -C source log -1 --oneline
 
-      # chasey's mt_wifi Makefile declares PKG_SOURCE but no PKG_SOURCE_URL;
-      # pre-stage the public 7672 tarball so `make download` cannot 404.
-      - name: Pre-stage MTK 7672 vendor driver tarball
+      # chasey's MTK driver Makefiles declare PKG_SOURCE but no PKG_SOURCE_URL,
+      # so `make download` silently skips them and compile dies mid-build with
+      # "xzcat/bzcat: <tarball>: No such file". Pre-stage ALL FOUR 20231229
+      # tarballs from a public dl mirror, with sha256 verification, so no
+      # vendor source can be missing at compile time.
+      - name: Pre-stage MTK 7672 vendor driver tarballs
         run: |
           mkdir -p source/dl
-          curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 \
-            https://raw.githubusercontent.com/alneflibata/actions-openwrt/main/use/mt79xx_20231229-4012a0_eeprom.tar.xz \
-            -o source/dl/mt79xx_20231229-4012a0.tar.xz
-          ls -lh source/dl/mt79xx_20231229-4012a0.tar.xz
+          DL=https://raw.githubusercontent.com/BGzEroll/immortalwrt-mt798x-source/openwrt-21.02/dl
+          fetch() {
+            local name="$1" sha="$2"
+            curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 \
+              "$DL/$name" -o "source/dl/$name"
+            echo "$sha  source/dl/$name" | sha256sum -c - || exit 1
+          }
+          fetch mt79xx_20231229-4012a0.tar.xz \
+            763bfc104337ef5ff45602db0371141ecf59e5cfde6ef8614a8f16a3f2f274c6
+          fetch mt79xx_conninfra_20231229-f2fa25.tar.xz \
+            672929de84ff2828ab8caef7ae56b6b3aac91210d5700c568559ebfa2d3cd176
+          fetch warp_20231229-5f71ec.tar.xz \
+            e7e2c2221207f4e72ff7f839ddfa5d7fb87b1be86dee608838a94f26124e6aaf
+          # datconf is handled by prepare-xdr6088.sh (repinned to 19d67f with
+          # a valid PKG_SOURCE_URL + PKG_HASH), so make download fetches it.
+          ls -lh source/dl/
 
       - name: Apply recipes (stock partition + packages + config)
         working-directory: source
