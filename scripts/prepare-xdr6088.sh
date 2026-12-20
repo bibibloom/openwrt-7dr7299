@@ -223,6 +223,24 @@ done
 echo "feeds install rc=$feeds_rc (critical packages present)"
 
 make defconfig
+
+# 24.10 kconfig can silently drop the target-device menuconfig symbol when
+# unrelated feed packages emit "recursive dependency detected" (dnsdist /
+# snort3 / openappid). If no device is selected, `make` still "succeeds" but
+# target/install produces no images at all. Restore + assert the device here
+# so an empty-image build fails in seconds instead of after a 40-min compile.
+TARGET_SYM='CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088'
+if ! grep -qx "${TARGET_SYM}=y" .config; then
+  echo "::warning::${TARGET_SYM} was dropped by defconfig; restoring it"
+  sed -i -E "s|^# ${TARGET_SYM} is not set$|${TARGET_SYM}=y|" .config
+  grep -qx "${TARGET_SYM}=y" .config || echo "${TARGET_SYM}=y" >> .config
+fi
+grep -qx "${TARGET_SYM}=y" .config \
+  || { echo "FAIL: ${TARGET_SYM} missing after restore; no image would be built"; exit 1; }
+
+echo '=== post-defconfig target selection ==='
+grep -E '^CONFIG_TARGET_(mediatek|DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088)' .config | head -20
+
 for sym in \
   CONFIG_KERNEL_DEBUG_INFO_BTF=y \
   CONFIG_KERNEL_DYNAMIC_FTRACE=y \
