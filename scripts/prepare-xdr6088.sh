@@ -218,8 +218,9 @@ echo "[OK] NTP + clock floor (build epoch $build_epoch) + LAN $lan_ip"
 
 # ---------------------------------------------------------- 4) config + asserts
 cp "$recipe_dir/configs/xdr6088-v1.config" .config
-grep -qx 'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088=y' .config \
-  || { echo 'FAIL: xdr6088 device not selected'; exit 1; }
+# Single-device selection in this 24.10 base uses the OLD-style choice symbol.
+grep -qx 'CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-xdr6088=y' .config \
+  || { echo 'FAIL: xdr6088 device not selected (old-style symbol)'; exit 1; }
 
 ./scripts/feeds update -a
 # feeds install -a can fail on unrelated upstream packages; install feed by feed
@@ -251,56 +252,26 @@ done
 
 make defconfig
 
-# 24.10 kconfig can silently drop the target-device menuconfig symbol when
-# unrelated feed packages emit "recursive dependency detected" (dnsdist /
-# snort3 / openappid). If no device is selected, `make` still "succeeds" but
-# target/install produces no images at all. Restore + assert the device here
-# so an empty-image build fails in seconds instead of after a 40-min compile.
-TARGET_SYM='CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088'
-if ! grep -qx "${TARGET_SYM}=y" .config; then
-  echo "::warning::${TARGET_SYM} was dropped by defconfig; restoring it"
-  sed -i -E "s|^# ${TARGET_SYM} is not set$|${TARGET_SYM}=y|" .config
-  grep -qx "${TARGET_SYM}=y" .config || echo "${TARGET_SYM}=y" >> .config
-fi
+# -------------------------------------------------------------------------
+# Device selection is settled by defconfig itself (no sed patching): the
+# OLD-style choice symbol is the real switch, and it is present in the
+# source config, so defconfig keeps it. We assert BOTH the choice symbol and
+# the derived TARGET_PROFILE; if either is wrong, fail in seconds instead of
+# wasting a 40-min compile on an empty/wrong image.
+#
+# NOTE: this base has no `olddefconfig` target (see include/toplevel.mk) and
+# sed-editing .config does NOT update auto.conf, so never try to "restore"
+# symbols by hand -- fix the source config instead.
+# -------------------------------------------------------------------------
+TARGET_SYM='CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-xdr6088'
 grep -qx "${TARGET_SYM}=y" .config \
-  || { echo "FAIL: ${TARGET_SYM} missing after restore; no image would be built"; exit 1; }
+  || { echo "FAIL: ${TARGET_SYM} missing after defconfig; no image would be built"; exit 1; }
+grep -qx 'CONFIG_TARGET_PROFILE="DEVICE_tplink_tl-xdr6088"' .config \
+  || { echo "FAIL: TARGET_PROFILE is not DEVICE_tplink_tl-xdr6088; wrong image would be built"; \
+       grep -E '^CONFIG_TARGET_PROFILE=' .config; exit 1; }
 
-# Same defconfig symbol-loss class also affects the imported LuCI app's
-# sub-options. Restore them before the hard assertions below.
-for sym in \
-  CONFIG_PACKAGE_luci-app-turboacc-mtk_INCLUDE_PDNSD \
-  CONFIG_PACKAGE_pdnsd-alt; do
-  if ! grep -qx "${sym}=y" .config; then
-    echo "::warning::${sym} was dropped by defconfig; restoring it"
-    sed -i -E "s|^# ${sym} is not set$|${sym}=y|" .config
-    grep -qx "${sym}=y" .config || echo "${sym}=y" >> .config
-  fi
-done
-
-# CRITICAL: sed-editing .config does NOT update include/config/auto.conf or
-# the generated per-device build list. `make world` therefore compiles with
-# the stale (default-device) config and target/install emits NO xdr6088
-# image -- the "empty image" failure. Fold the restored symbols back into
-# the real build configuration with olddefconfig, then re-assert.
-make olddefconfig
-
-# olddefconfig may itself re-evaluate symbols; restore+assert target device
-# and the imported-package options one more time against the final config.
-for sym in \
-  "${TARGET_SYM}" \
-  CONFIG_PACKAGE_luci-app-turboacc-mtk_INCLUDE_PDNSD \
-  CONFIG_PACKAGE_pdnsd-alt; do
-  if ! grep -qx "${sym}=y" .config; then
-    echo "::warning::${sym} was dropped by olddefconfig; restoring it"
-    sed -i -E "s|^# ${sym} is not set$|${sym}=y|" .config
-    grep -qx "${sym}=y" .config || echo "${sym}=y" >> .config
-  fi
-  grep -qx "${sym}=y" .config \
-    || { echo "FAIL: ${sym} missing after olddefconfig"; exit 1; }
-done
-
-echo '=== post-olddefconfig target selection ==='
-grep -E '^CONFIG_TARGET_(mediatek|DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088)' .config | head -20
+echo '=== post-defconfig target selection ==='
+grep -E '^CONFIG_TARGET_(mediatek|PROFILE|mediatek_filogic_DEVICE_tplink_tl-xdr6088)' .config | head -20
 
 for sym in \
   CONFIG_KERNEL_DEBUG_INFO_BTF=y \
