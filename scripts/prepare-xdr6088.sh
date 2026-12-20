@@ -120,8 +120,14 @@ import_tarball destan19/OpenAppFilter 282ea051b10a4c0ffc67037d631793b655c50b9d \
 import_tarball padavanonly/immortalwrt edd25462a13ab1fde900869b4d1464601d857dc3 \
   package/emortal 3 package/emortal/luci-app-turboacc-mtk package/emortal/luci-app-eqos-mtk
 
+# TurboACC's DNS acceleration needs pdnsd-alt; it is not shipped by the
+# immortalwrt 24.10 packages feed, so import it from the Lean packages feed.
+import_tarball coolsnowwolf/packages aee39188ccfcf997dba0fd46b66fda0186f139aa \
+  package 1 net/pdnsd-alt
+
 for p in package/oaf package/appfilter package/luci-app-oaf \
-         package/emortal/luci-app-turboacc-mtk package/emortal/luci-app-eqos-mtk; do
+         package/emortal/luci-app-turboacc-mtk package/emortal/luci-app-eqos-mtk \
+         package/net/pdnsd-alt; do
   # appfilter lives inside open-app-filter/ (PKG_NAME differs from directory).
   if [ "$p" = package/appfilter ]; then p=package/open-app-filter; fi
   test -f "$p/Makefile" || { echo "FAIL: imported package missing: $p"; exit 1; }
@@ -252,6 +258,8 @@ for sym in \
   CONFIG_PACKAGE_kmod-nft-queue=y \
   CONFIG_PACKAGE_kmod-sched-bpf=y \
   CONFIG_PACKAGE_luci-app-turboacc-mtk=y \
+  CONFIG_PACKAGE_luci-app-turboacc-mtk_INCLUDE_PDNSD=y \
+  CONFIG_PACKAGE_pdnsd-alt=y \
   CONFIG_PACKAGE_luci-app-eqos-mtk=y; do
   grep -qx "$sym" .config || { echo "FAIL: $sym dropped by defconfig"; exit 1; }
 done
