@@ -234,6 +234,21 @@ for p in package/feeds/luci/luci-base package/feeds/luci/luci-compat \
 done
 echo "feeds install rc=$feeds_rc (critical packages present)"
 
+# Several packages-feed entries carry broken self-dependencies
+# (PACKAGE_dnsdist depends on PACKAGE_dnsdist, likewise snort3,
+# knot-resolver, openappid). When kconfig parses them during defconfig it
+# prints "recursive dependency detected" and then SILENTLY drops unrelated
+# symbols -- including our selected target device -- falling back to a
+# default device. None of these packages are in this image, so remove their
+# feed symlinks before defconfig to get a clean, deterministic config.
+for badpkg in dnsdist dnsdist-full snort3 knot-resolver openappid; do
+  link="package/feeds/packages/$badpkg"
+  if [ -L "$link" ] || [ -e "$link" ]; then
+    echo "removing broken-feed package symlink: $link"
+    rm -f "$link"
+  fi
+done
+
 make defconfig
 
 # 24.10 kconfig can silently drop the target-device menuconfig symbol when
@@ -262,7 +277,29 @@ for sym in \
   fi
 done
 
-echo '=== post-defconfig target selection ==='
+# CRITICAL: sed-editing .config does NOT update include/config/auto.conf or
+# the generated per-device build list. `make world` therefore compiles with
+# the stale (default-device) config and target/install emits NO xdr6088
+# image -- the "empty image" failure. Fold the restored symbols back into
+# the real build configuration with olddefconfig, then re-assert.
+make olddefconfig
+
+# olddefconfig may itself re-evaluate symbols; restore+assert target device
+# and the imported-package options one more time against the final config.
+for sym in \
+  "${TARGET_SYM}" \
+  CONFIG_PACKAGE_luci-app-turboacc-mtk_INCLUDE_PDNSD \
+  CONFIG_PACKAGE_pdnsd-alt; do
+  if ! grep -qx "${sym}=y" .config; then
+    echo "::warning::${sym} was dropped by olddefconfig; restoring it"
+    sed -i -E "s|^# ${sym} is not set$|${sym}=y|" .config
+    grep -qx "${sym}=y" .config || echo "${sym}=y" >> .config
+  fi
+  grep -qx "${sym}=y" .config \
+    || { echo "FAIL: ${sym} missing after olddefconfig"; exit 1; }
+done
+
+echo '=== post-olddefconfig target selection ==='
 grep -E '^CONFIG_TARGET_(mediatek|DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088)' .config | head -20
 
 for sym in \
