@@ -128,6 +128,29 @@ for p in package/oaf package/appfilter package/luci-app-oaf \
 done
 echo '[OK] package imports (OpenAppFilter + MTK LuCI apps)'
 
+# ------------------------------------- 2b) fix broken datconf source reference
+# rework-24.10's datconf Makefile pins PKG_REVISION:=757f9679 but declares no
+# PKG_SOURCE_URL / PKG_HASH, so `make download` silently skips it and compile
+# dies with "bzcat: datconf-757f9679.tar.bz2: No such file". Point it at the
+# same working object the 7DR7299 base uses (19d67f @ chasey-dev/objs v1).
+python3 - <<'PY'
+from pathlib import Path
+p = Path('package/mtk/applications/datconf/Makefile')
+s = p.read_text(encoding='utf-8')
+needle = 'PKG_REVISION:=757f9679\nPKG_SOURCE:=$(PKG_NAME)-$(PKG_REVISION).tar.bz2'
+assert needle in s, 'datconf Makefile unexpected (already patched?)'
+s = s.replace(
+    needle,
+    'PKG_REVISION:=19d67f\n'
+    'PKG_SOURCE:=$(PKG_NAME)-$(PKG_REVISION).tar.bz2\n'
+    'PKG_SOURCE_URL:=https://github.com/chasey-dev/objs/releases/download/v1\n'
+    'PKG_HASH:=926e5da545170e17e7de452fa5bbc52959a772cebf21e3a8a78983b2ab798db1',
+    1,
+)
+p.write_text(s, encoding='utf-8', newline='\n')
+print('[OK] datconf source fixed -> 19d67f @ chasey-dev/objs v1')
+PY
+
 # ------------------------------------------------- 3) NTP / clock / default IP
 build_epoch=$(date -u +%s)
 build_stamp=$(date -u '+%Y-%m-%d %H:%M:%S')

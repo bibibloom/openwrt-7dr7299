@@ -60,6 +60,16 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           git -C source log -1 --oneline
 
+      # chasey's mt_wifi Makefile declares PKG_SOURCE but no PKG_SOURCE_URL;
+      # pre-stage the public 7672 tarball so `make download` cannot 404.
+      - name: Pre-stage MTK 7672 vendor driver tarball
+        run: |
+          mkdir -p source/dl
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 \
+            https://raw.githubusercontent.com/alneflibata/actions-openwrt/main/use/mt79xx_20231229-4012a0_eeprom.tar.xz \
+            -o source/dl/mt79xx_20231229-4012a0.tar.xz
+          ls -lh source/dl/mt79xx_20231229-4012a0.tar.xz
+
       - name: Apply recipes (stock partition + packages + config)
         working-directory: source
         env:
