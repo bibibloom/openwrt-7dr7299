@@ -125,6 +125,12 @@ import_tarball padavanonly/immortalwrt edd25462a13ab1fde900869b4d1464601d857dc3 
 import_tarball coolsnowwolf/packages aee39188ccfcf997dba0fd46b66fda0186f139aa \
   package 1 net/pdnsd-alt
 
+# The 24.10 base ships its own simplified luci-app-turboacc-mtk / eqos-mtk.
+# Delete them so Kconfig sees only the imported 237-style packages (whose
+# config symbols and dependencies match the ipks we actually build).
+rm -rf package/mtk/applications/luci-app-turboacc-mtk \
+       package/mtk/applications/luci-app-eqos-mtk
+
 for p in package/oaf package/appfilter package/luci-app-oaf \
          package/emortal/luci-app-turboacc-mtk package/emortal/luci-app-eqos-mtk \
          package/net/pdnsd-alt; do
@@ -243,6 +249,18 @@ if ! grep -qx "${TARGET_SYM}=y" .config; then
 fi
 grep -qx "${TARGET_SYM}=y" .config \
   || { echo "FAIL: ${TARGET_SYM} missing after restore; no image would be built"; exit 1; }
+
+# Same defconfig symbol-loss class also affects the imported LuCI app's
+# sub-options. Restore them before the hard assertions below.
+for sym in \
+  CONFIG_PACKAGE_luci-app-turboacc-mtk_INCLUDE_PDNSD \
+  CONFIG_PACKAGE_pdnsd-alt; do
+  if ! grep -qx "${sym}=y" .config; then
+    echo "::warning::${sym} was dropped by defconfig; restoring it"
+    sed -i -E "s|^# ${sym} is not set$|${sym}=y|" .config
+    grep -qx "${sym}=y" .config || echo "${sym}=y" >> .config
+  fi
+done
 
 echo '=== post-defconfig target selection ==='
 grep -E '^CONFIG_TARGET_(mediatek|DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088)' .config | head -20
