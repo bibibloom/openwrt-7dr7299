@@ -91,8 +91,23 @@ block = s[s.find('define Device/tplink_tl-xdr-common'):]
 block = block[:block.find('endef')]
 assert 'KERNEL_IN_UBI' not in block and 'sysupgrade.itb' not in block and 'ARTIFACTS' not in block
 assert 'IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata' in block
+
+# sysupgrade-tar names its members "sysupgrade-$(DEVICE_NAME)/{kernel,root,
+# CONTROL}" and writes BOARD=$(DEVICE_NAME) into CONTROL. The stock xdr6088
+# block defines no DEVICE_NAME, leaving BOARD empty: flashing tools reject
+# the image and verification cannot match members. Pin it explicitly.
+old_dn = ('define Device/tplink_tl-xdr6088\n'
+          '  DEVICE_MODEL := TL-XDR6088\n'
+          '  DEVICE_DTS := mt7986a-tplink-tl-xdr6088\n')
+new_dn = ('define Device/tplink_tl-xdr6088\n'
+          '  DEVICE_MODEL := TL-XDR6088\n'
+          '  DEVICE_NAME := tplink_tl-xdr6088\n'
+          '  DEVICE_DTS := mt7986a-tplink-tl-xdr6088\n')
+assert old_dn in s, 'xdr6088 device block anchor missing'
+s = s.replace(old_dn, new_dn, 1)
+
 p.write_text(s, encoding='utf-8', newline='\n')
-print('[OK] image sysupgrade-tar port (LZMA FIT)')
+print('[OK] image sysupgrade-tar port (LZMA FIT + DEVICE_NAME)')
 PY
 
 # -------------------------------------------------- 2) import missing packages

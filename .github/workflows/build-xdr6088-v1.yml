@@ -120,7 +120,7 @@ jobs:
       - name: Verify image, BTF, kmods and stock-partition layout
         run: |
           image=$(echo release_files/*tplink_tl-xdr6088-squashfs-sysupgrade.bin)
-          manifest=$(echo release_files/*tplink_tl-xdr6088-squashfs-sysupgrade.manifest)
+          manifest=$(echo release_files/*tplink_tl-xdr6088.manifest)
           python3 firmware-xdr6088/scripts/verify-xdr6088.py \
             "$image" "$manifest" release_files/config.buildinfo
 
