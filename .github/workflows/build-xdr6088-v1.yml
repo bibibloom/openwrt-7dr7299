@@ -1,0 +1,108 @@
+name: Build XDR6088 V1.0 (stock partition, chasey 7672 6.6)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: 'Default LAN IP (stock-like)'
+        required: false
+        default: '192.168.1.1'
+
+permissions:
+  contents: read
+
+env:
+  BASE_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+  BASE_REV: 36086c1fd1dab71c19dc1409ca632f3d5c18f4fc
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 420
+
+    steps:
+      - name: Checkout XDR6088 recipes
+        uses: actions/checkout@v4
+        with:
+          path: firmware-xdr6088
+
+      - name: Free runner disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      # free-disk-space's autoremove can wipe libncurses-dev and the Ubuntu
+      # apt source list; restore both explicitly (lesson from the 1206 build).
+      - name: Restore Ubuntu apt sources
+        run: |
+          sudo tee /etc/apt/sources.list > /dev/null <<'EOF'
+          deb http://archive.ubuntu.com/ubuntu noble main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-updates main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-security main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-backports main restricted universe multiverse
+          EOF
+          sudo apt-get update -y
+
+      - name: Install build dependencies
+        run: curl -fsSL --connect-timeout 20 --max-time 300 https://build-scripts.immortalwrt.org/init_build_environment.sh | sudo bash
+
+      - name: Clone pinned 6.6 / 7672 base tree
+        run: |
+          git init source
+          git -C source fetch --depth=1 "$BASE_REPO" "$BASE_REV"
+          git -C source checkout --detach FETCH_HEAD
+          git -C source log -1 --oneline
+
+      - name: Apply recipes (stock partition + packages + config)
+        working-directory: source
+        env:
+          RECIPE_DIR: ${{ github.workspace }}/firmware-xdr6088
+          LAN_IP: ${{ inputs.lan_ip || '192.168.1.1' }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          timeout 900 bash -x "$RECIPE_DIR/scripts/prepare-xdr6088.sh"
+          echo "== key config =="
+          grep -E 'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088|CONFIG_PACKAGE_kmod-dummy|CONFIG_PACKAGE_kmod-oaf|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_KERNEL_DYNAMIC_FTRACE' .config
+
+      - name: Download source packages
+        working-directory: source
+        run: make download -j8 || make download -j1
+
+      - name: Compile firmware
+        working-directory: source
+        run: make -j$(nproc) || make -j1 V=s
+
+      - name: Organize output firmware
+        run: |
+          mkdir -p release_files
+          find source/bin/targets/mediatek/filogic -maxdepth 1 -type f \
+            \( -name '*tplink_tl-xdr6088*.bin' -o -name '*tplink_tl-xdr6088*.manifest' \
+               -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} release_files/ \;
+          # OAF userspace (=m) ships as optional offline attachments.
+          find source/bin/packages -type f \
+            \( -name 'appfilter-*.ipk' -o -name 'luci-app-oaf-*.ipk' \) \
+            -exec cp -v {} release_files/ \;
+          ls -lh release_files/
+
+      - name: Verify image, BTF, kmods and stock-partition layout
+        run: |
+          image=$(echo release_files/*tplink_tl-xdr6088-squashfs-sysupgrade.bin)
+          manifest=$(echo release_files/*tplink_tl-xdr6088-squashfs-sysupgrade.manifest)
+          python3 firmware-xdr6088/scripts/verify-xdr6088.py \
+            "$image" "$manifest" release_files/config.buildinfo
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xdr6088-v1.0-firmware
+          path: release_files/
+          retention-days: 30
+          if-no-files-found: error
