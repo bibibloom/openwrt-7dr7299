@@ -118,9 +118,20 @@ def main():
     print(f"FIT kernel compression: {compression}")
     if compression != "lzma":
         failures.append(f"kernel compression {compression!r}, expected 'lzma'")
-    payload_offset = total + int.from_bytes(k["data-offset"], "big")
-    payload_size = int.from_bytes(k["data-size"], "big")
-    raw = lzma.decompress(kernel[payload_offset:payload_offset + payload_size])
+    if "data-offset" in k and "data-size" in k:
+        payload_offset = total + int.from_bytes(k["data-offset"], "big")
+        payload_size = int.from_bytes(k["data-size"], "big")
+        payload = kernel[payload_offset:payload_offset + payload_size]
+    elif "data" in k:
+        # mkimage without the external-data (-E) mode embeds the payload in
+        # the kernel-1 node itself.
+        payload = k["data"]
+        payload_size = len(payload)
+    else:
+        print("FIT kernel-1 properties:", sorted(k))
+        failures.append("FIT kernel-1 has neither data-offset nor data")
+        return 1
+    raw = lzma.decompress(payload)
     print(f"kernel payload: {payload_size:,} B -> {len(raw):,} B raw")
 
     btf_magic = b"\x9f\xeb"
