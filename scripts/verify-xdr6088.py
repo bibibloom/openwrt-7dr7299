@@ -29,7 +29,7 @@ REQUIRED_PACKAGES = (
 # Userspace OAF plugins are =m attachments, not part of the rootfs.
 FORBIDDEN_PACKAGES = ("appfilter", "luci-app-oaf", "honk", "luci-app-honk")
 REQUIRED_CONFIG = (
-    "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088=y",
+    "CONFIG_TARGET_mediatek_filogic_DEVICE_tplink_tl-xdr6088=y",
     "CONFIG_KERNEL_DEBUG_INFO_BTF=y",
     "# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set",
     "CONFIG_KERNEL_FUNCTION_TRACER=y",
