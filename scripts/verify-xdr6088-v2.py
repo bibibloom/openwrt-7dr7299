@@ -107,7 +107,9 @@ def parse_fit(data):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
-    ap.add_argument("manifest")
+    ap.add_argument("opkg_status",
+                    help="/usr/lib/opkg/status extracted from the image rootfs "
+                         "(the padavanonly base emits no *.manifest file)")
     ap.add_argument("buildinfo")
     args = ap.parse_args()
     failures = []
@@ -170,15 +172,19 @@ def main():
     if not found:
         failures.append("no .BTF section (magic 0xeB9F v1 hdr_len 24) in kernel")
 
-    manifest = open(args.manifest, encoding="utf-8", errors="replace").read().splitlines()
+    # Package list measured from the actual image rootfs (/usr/lib/opkg/status),
+    # stronger than a build-time manifest: it reflects what is really shipped.
+    status = open(args.opkg_status, encoding="utf-8", errors="replace").read().splitlines()
+    installed = {ln[len("Package: "):].strip() for ln in status
+                 if ln.startswith("Package: ")}
     for package in REQUIRED_PACKAGES:
-        present = any(line.startswith(f"{package} - ") for line in manifest)
-        print(f"manifest {package}: {'OK' if present else 'MISSING'}")
+        present = package in installed
+        print(f"image opkg {package}: {'OK' if present else 'MISSING'}")
         if not present:
-            failures.append(f"manifest missing {package}")
+            failures.append(f"image missing package {package}")
     for package in FORBIDDEN_PACKAGES:
-        present = any(line.startswith(f"{package} - ") for line in manifest)
-        print(f"manifest {package}: {'BUILT-IN (unexpected)' if present else 'ABSENT'}")
+        present = package in installed
+        print(f"image opkg {package}: {'BUILT-IN (unexpected)' if present else 'ABSENT'}")
         if present:
             failures.append(f"{package} must be installed after flashing, not built in")
 

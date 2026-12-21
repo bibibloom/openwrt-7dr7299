@@ -91,7 +91,7 @@ jobs:
         run: |
           mkdir -p release_files
           find source/bin/targets/mediatek/filogic -maxdepth 1 -type f \
-            \( -name '*tplink_tl-xdr6088*.bin' -o -name '*tplink_tl-xdr6088*.manifest' \
+            \( -name '*tplink_tl-xdr6088*.bin' \
                -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
             -exec cp -v {} release_files/ \;
           # OAF userspace (=m) ships as optional offline attachments.
@@ -102,10 +102,14 @@ jobs:
 
       - name: Verify image, BTF, kmods, HNAT stack and translations
         run: |
+          sudo apt-get install -y --no-install-recommends squashfs-tools
           image=$(echo release_files/*tplink_tl-xdr6088-squashfs-sysupgrade.bin)
-          manifest=$(echo release_files/*tplink_tl-xdr6088.manifest)
+          # The padavanonly base emits no *.manifest; verify packages against
+          # the image rootfs itself (/usr/lib/opkg/status), which is stronger.
+          tar -xOf "$image" sysupgrade-tplink_tl-xdr6088/root > /tmp/xdr6088-root.sqfs
+          unsquashfs -f -d /tmp/xdr6088-root /tmp/xdr6088-root.sqfs /usr/lib/opkg/status >/dev/null
           python3 firmware-xdr6088/scripts/verify-xdr6088-v2.py \
-            "$image" "$manifest" release_files/config.buildinfo
+            "$image" /tmp/xdr6088-root/usr/lib/opkg/status release_files/config.buildinfo
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
