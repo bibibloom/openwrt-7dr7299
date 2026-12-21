@@ -1,0 +1,116 @@
+name: Build XDR6088 V3.0 (padavanonly 6.6.133 + BTF/SQM/OAF)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: 'Default LAN IP'
+        required: false
+        default: '192.168.1.1'
+
+permissions:
+  contents: read
+
+env:
+  # padavanonly openwrt-24.10-6.6 tip (2026-12-17):
+  #  - "mediatek: fix hnat and ethernet drivers"
+  #  - "mtwifi: fix security vulnerabilities" (18-patch set 025-042)
+  #  - QoS fix 024; kernel 6.6.133; mt_wifi 7.6.6.1 in-tree
+  BASE_REPO: https://github.com/padavanonly/immortalwrt-mt798x-24.10.git
+  BASE_REV: c377f2a9263b499a6656a290481e19a9824629ea
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 420
+
+    steps:
+      - name: Checkout XDR6088 V3 recipes
+        uses: actions/checkout@v4
+        with:
+          path: firmware-xdr6088
+
+      - name: Free runner disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      # free-disk-space's autoremove can wipe libncurses-dev and the Ubuntu
+      # apt source list; restore both explicitly (1206 build lesson).
+      - name: Restore Ubuntu apt sources
+        run: |
+          sudo tee /etc/apt/sources.list > /dev/null <<'EOF'
+          deb http://archive.ubuntu.com/ubuntu noble main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-updates main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-security main restricted universe multiverse
+          deb http://archive.ubuntu.com/ubuntu noble-backports main restricted universe multiverse
+          EOF
+          sudo apt-get update -y
+
+      - name: Install build dependencies
+        run: |
+          curl -fsSL --connect-timeout 20 --max-time 300 https://build-scripts.immortalwrt.org/init_build_environment.sh | sudo bash
+          sudo apt-get install -y --no-install-recommends squashfs-tools
+
+      - name: Clone pinned base tree (kernel 6.6.133)
+        run: |
+          git init source
+          git -C source fetch --depth=1 "$BASE_REPO" "$BASE_REV"
+          git -C source checkout --detach FETCH_HEAD
+          git -C source log -1 --oneline
+          grep -F 'LINUX_VERSION-6.6 = .133' source/include/kernel-6.6
+
+      - name: Apply recipes (OAF pin + feeds + config + assertions)
+        working-directory: source
+        env:
+          RECIPE_DIR: ${{ github.workspace }}/firmware-xdr6088
+          LAN_IP: ${{ inputs.lan_ip || '192.168.1.1' }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          timeout 1200 bash -x "$RECIPE_DIR/scripts/prepare-xdr6088.sh"
+          echo "== key config =="
+          grep -E 'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_kmod-oaf|CONFIG_PACKAGE_appfilter|CONFIG_PACKAGE_sqm-scripts' .config
+
+      - name: Build
+        working-directory: source
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Collect artifacts + extract opkg status + verify
+        working-directory: source
+        env:
+          RECIPE_DIR: ${{ github.workspace }}/firmware-xdr6088
+        run: |
+          set -eux
+          mkdir -p release_files/attachments
+          cp bin/targets/mediatek/filogic/*tplink_tl-xdr6088*sysupgrade*.bin release_files/
+          cp bin/targets/mediatek/filogic/*tplink_tl-xdr6088*initramfs*.bin release_files/ || true
+          cp bin/targets/mediatek/filogic/sha256sums release_files/ 2>/dev/null || true
+          cp .config release_files/config.buildinfo
+          # OAF userspace apps: build-only ipks for post-flash install
+          find bin/packages -name 'appfilter_*.ipk' -exec cp -v {} release_files/attachments/ \;
+          find bin/packages -name 'luci-app-oaf_*.ipk' -exec cp -v {} release_files/attachments/ \;
+          test -n "$(ls release_files/attachments/appfilter_*.ipk)" || { echo "appfilter ipk missing"; exit 1; }
+          test -n "$(ls release_files/attachments/luci-app-oaf_*.ipk)" || { echo "luci-app-oaf ipk missing"; exit 1; }
+          # Authoritative package list comes from the image rootfs
+          rootmem=$(tar -tf release_files/*sysupgrade.bin | grep '/root$')
+          tar -Oxf release_files/*sysupgrade.bin "$rootmem" > /tmp/root.squashfs
+          unsquashfs -f -d /tmp/rootfs /tmp/root.squashfs > /dev/null
+          cp /tmp/rootfs/usr/lib/opkg/status /tmp/opkg.status
+          image=$(echo release_files/*sysupgrade.bin)
+          python3 "$RECIPE_DIR/scripts/verify-xdr6088.py" --image "$image" --opkg-status /tmp/opkg.status
+
+      - name: Upload firmware artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xdr6088-v3.0-firmware
+          path: source/release_files/
+          retention-days: 14
