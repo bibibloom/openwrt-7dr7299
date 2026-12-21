@@ -112,6 +112,7 @@ jobs:
             "$image" /tmp/xdr6088-root/usr/lib/opkg/status release_files/config.buildinfo
 
       - name: Upload firmware artifact
+        if: always() && hashFiles('release_files/*sysupgrade.bin') != ''
         uses: actions/upload-artifact@v4
         with:
           name: xdr6088-v2.0-firmware

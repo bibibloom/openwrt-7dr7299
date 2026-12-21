@@ -44,7 +44,8 @@ REQUIRED_CONFIG = (
     "# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set",
     "CONFIG_KERNEL_FUNCTION_TRACER=y",
     "CONFIG_KERNEL_DYNAMIC_FTRACE=y",
-    "CONFIG_PACKAGE_kmod-dummy=y",
+    # NOTE: kmod-dummy is in this base's DEFAULT_PACKAGES, so the diffconfig
+    # buildinfo does not list it; it is verified from the image opkg status.
     "CONFIG_PACKAGE_kmod-netlink-diag=y",
     "CONFIG_PACKAGE_kmod-oaf=y",
     "CONFIG_PACKAGE_kmod-mediatek_hnat=y",
