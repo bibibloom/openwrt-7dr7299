@@ -49,6 +49,15 @@ assert old_ubi in s, 'DTS anchor ubi block missing'
 s = s.replace(old_ubi, new_ubi, 1)
 assert 'root=/dev/fit0' not in s and 'linux,ubi' not in s and 'ubi_rootdisk' not in s
 assert 'reg = <0x580000 0x7800000>;' in s, 'stock ubi offset lost'
+
+# The proprietary mt_wifi driver locates calibration by MTD PARTITION NAME:
+# ee_flash.c calls ra_mtd_read_nm("Factory") -> get_mtd_device_nm(), which is
+# case-sensitive. The stock dtsi label is lowercase "factory", so the driver
+# silently fails to read calibration and falls back to 25 dBm defaults.
+# OpenWrt's mt76 path (mediatek,mtd-eeprom = <&factory 0x0>) uses the phandle,
+# not the label string, so renaming is safe for both drivers.
+assert 'label = "factory";' in s, 'factory label anchor missing'
+s = s.replace('label = "factory";', 'label = "Factory";', 1)
 p.write_text(s, encoding='utf-8', newline='\n')
 print('[OK] DTS stock-partition port')
 
@@ -139,6 +148,18 @@ import_tarball padavanonly/immortalwrt edd25462a13ab1fde900869b4d1464601d857dc3 
 # immortalwrt 24.10 packages feed, so import it from the Lean packages feed.
 import_tarball coolsnowwolf/packages aee39188ccfcf997dba0fd46b66fda0186f139aa \
   package 1 net/pdnsd-alt
+
+# 24.10 luci.mk only recognizes po dirs named with BCP47 tags (LUCI_LANG
+# list is zh_Hans etc). The Lean-style packages use po/zh-cn, which is
+# filtered out of LUCI_LANGUAGES, so the luci-i18n-*-zh-cn subpackages are
+# never generated and the UIs stay in English. Rename to zh_Hans.
+for app in luci-app-turboacc-mtk luci-app-eqos-mtk; do
+  if [ -d "package/emortal/$app/po/zh-cn" ]; then
+    mv "package/emortal/$app/po/zh-cn" "package/emortal/$app/po/zh_Hans"
+  fi
+  test -d "package/emortal/$app/po/zh_Hans" \
+    || { echo "FAIL: $app has no po/zh_Hans after rename"; exit 1; }
+done
 
 # The 24.10 base ships its own simplified luci-app-turboacc-mtk / eqos-mtk.
 # Delete them so Kconfig sees only the imported 237-style packages (whose
