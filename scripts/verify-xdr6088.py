@@ -92,14 +92,18 @@ def main():
     print(f"image sha256: {hashlib.sha256(image).hexdigest()}")
     with tarfile.open(args.image, "r:") as tf:
         names = tf.getnames()
-        suffix = "tplink_tl-xdr6088"
+        print("sysupgrade-tar members:", names)
+        # sysupgrade-tar.sh packs everything under "sysupgrade-<board>/", so
+        # the tail before the member name is a HYPHEN, not a slash. Match the
+        # member file name itself and let the CONTROL content check (below)
+        # enforce the board identity.
         for part in ("kernel", "root", "CONTROL"):
-            hit = [n for n in names if n.endswith(f"/{suffix}/{part}")]
+            hit = [n for n in names if n.endswith(f"/{part}")]
             print(f"sysupgrade-tar member {part}: {'OK' if hit else 'MISSING'}")
             if not hit:
                 failures.append(f"sysupgrade-tar missing {part}")
-        kernel_name = next((n for n in names if n.endswith(f"/{suffix}/kernel")), None)
-        control_name = next((n for n in names if n.endswith(f"/{suffix}/CONTROL")), None)
+        kernel_name = next((n for n in names if n.endswith("/kernel")), None)
+        control_name = next((n for n in names if n.endswith("/CONTROL")), None)
         if not kernel_name:
             print("cannot verify FIT/BTF: kernel member missing")
             return 1
