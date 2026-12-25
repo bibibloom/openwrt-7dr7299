@@ -92,6 +92,18 @@ grep -q 'phylink_mii_c22_pcs_decode_state(state, neg_mode,' "$BAD03" \
   || { echo "FAIL: 999-backport-03 rebase missing neg_mode call"; exit 1; }
 grep -q 'bmsr, FIELD_GET(SGMII_LPA, adv)' "$BAD03" \
   || { echo "FAIL: 999-backport-03 rebase missing 750 workaround bmsr context"; exit 1; }
+# V9.6 (rebase 999-pcs-03): 6.12.117 + 750 workaround reworked
+# mtk_pcs_lynxi_get_state(); the stock 999-pcs-03 hunk no longer matches.
+# Rebased onto the 999-backport-03 context (keeps the if-regmap check, drops
+# the 2500BaseX branch, feeds FIELD_GET(SGMII_BMSR, bm) to the neg_mode
+# decoder; also fixes the upstream state.link -> state->link typo).
+PCS03="$soc/patches-6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch"
+sed 's/\r$//' "$project/patches/6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch" \
+  > "$PCS03"
+grep -q 'state->link = false;' "$PCS03" \
+  || { echo "FAIL: 999-pcs-03 rebase missing state->link fix"; exit 1; }
+grep -q 'FIELD_GET(SGMII_BMSR, bm)' "$PCS03" \
+  || { echo "FAIL: 999-pcs-03 rebase missing FIELD_GET(SGMII_BMSR, bm)"; exit 1; }
 # V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
 # and mtk_poll_mac123_idle() so PSE_OQ stops taking new packets while XGMAC
 # drains remaining ones on MAC link-down (MT7988).
