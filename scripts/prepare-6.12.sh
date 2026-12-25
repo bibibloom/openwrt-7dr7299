@@ -56,6 +56,40 @@ else
   grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
 fi
 
+# V9.6: kernel 6.12.116 -> 6.12.118 (chasey-dev 4a0c682e4825 + 8d054d984a54).
+# The pinned 25.12 base ships 6.12.116; apply the exact upstream bump's
+# refreshed generic/mediatek patches from our local mirror (no runtime network
+# dependency), then remove the three patches upstream 6.12.117 already carries
+# (743-06, 743-07 mt7530 backports per MediaTek 0c76da9e, and the mt7986 timer
+# DTS fix). Everything else in the pinned tree stays byte-identical.
+V96_KMIRROR="$project/patches/6.12/kernel-6.12.118"
+test -d "$V96_KMIRROR/target/linux/generic" \
+  || { echo "FAIL: V9.6 kernel mirror missing"; exit 1; }
+while IFS= read -r rel; do
+  [[ -n "$rel" ]] || continue
+  test -s "$V96_KMIRROR/$rel" \
+    || { echo "FAIL: V9.6 mirror missing $rel"; exit 1; }
+  cp "$V96_KMIRROR/$rel" "$rel"
+done < <(grep -v '^#' "$project/patches/6.12/v96-kernel-6.12.118-sync.txt" | grep -v '^[[:space:]]*$')
+while IFS= read -r rel; do
+  [[ -n "$rel" ]] || continue
+  rm -f "$rel"
+done < <(grep -v '^#' "$project/patches/6.12/v96-kernel-6.12.118-remove.txt" | grep -v '^[[:space:]]*$')
+grep -q '^LINUX_VERSION-6.12 = .118$' target/linux/generic/kernel-6.12 \
+  || { echo "FAIL: kernel version is not 6.12.118"; exit 1; }
+grep -q '^LINUX_KERNEL_HASH-6.12.118 = 08308460320e852ac0745b2be3c7ae1cd81bdad713506ed7d817ba1ec9e1a5a5$' \
+  target/linux/generic/kernel-6.12 \
+  || { echo "FAIL: 6.12.118 kernel hash drift"; exit 1; }
+# V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
+# and mtk_poll_mac123_idle() so PSE_OQ stops taking new packets while XGMAC
+# drains remaining ones on MAC link-down (MT7988).
+sed 's/\r$//' "$project/patches/6.12/999-eth-48-v2-pse-port-link-983e81b9.patch" \
+  > "$soc/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch"
+grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
+  "$soc/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch" \
+  || { echo "FAIL: 999-eth-48 v2 (983e81b9) not applied"; exit 1; }
+echo "V9.6: kernel 6.12.118 + 999-eth-48 v2 (983e81b9) installed"
+
 # V9.4: kernel + package source fixes.
 # 1) 999-ppe-46: refuse nft flowtable hw offload while the vendor mtkhnat
 #    driver owns the PPE. Without it, selecting 硬件流量分载 (fw4
@@ -94,6 +128,19 @@ grep -q 'bool relearn;' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_n
 grep -q 'foe_bind_bitmap_set' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c" \
   || { echo "FAIL: HNAT FT roaming bitmap fix not applied"; exit 1; }
 echo "V9.5: HNAT WiFi DSCP/TID + FT roaming bind bitmap applied"
+
+# V9.6 (4ee9f964): MediaTek HNAT hook register/unregister RCU protection.
+# hook_toggle is switched with WRITE_ONCE/READ_ONCE and synchronize_net() is
+# issued before post-routing hooks bind or BIND entries are flushed, so packets
+# that passed before the pre-routing hooks went live cannot bind to a wrong PPE
+# port during HNAT enable/disable (critical with HNAT on by default).
+sed 's/\r$//' "$project/patches/6.12/hnat-hook-rcu-protection-4ee9f964.patch" \
+  | patch -p1 -d "$HNAT_SRC" --forward --fuzz=0
+grep -q 'WRITE_ONCE(hook_toggle, 1);' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c" \
+  || { echo "FAIL: HNAT hook RCU protection not applied to hnat.c"; exit 1; }
+grep -q 'READ_ONCE(hook_toggle)' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c" \
+  || { echo "FAIL: HNAT hook RCU protection not applied to hnat_nf_hook.c"; exit 1; }
+echo "V9.6: HNAT hook register/unregister RCU protection applied"
 
 # V9.5: dropbear CVE-2026-146431 ECDSA timing side-channel backport (three
 # patches from chasey-dev 6b6cb497, for the pinned dropbear 2025.89).

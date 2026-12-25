@@ -1,0 +1,6 @@
+# Patches already included upstream in Linux 6.12.117 / removed by the
+# OpenWrt 6.12.117 bump (chasey-dev 4a0c682e4825) or MediaTek 0c76da9e.
+# Keeping them would fail to apply against 6.12.118.
+target/linux/generic/backport-6.12/743-06-v7.3-net-dsa-mt7530-check-bus_read-error-in-core_rmw.patch
+target/linux/generic/backport-6.12/743-07-v7.3-net-dsa-mt7530-check-CORE_PLL_GROUP4-access.patch
+target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch

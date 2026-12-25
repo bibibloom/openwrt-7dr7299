@@ -1,0 +1,36 @@
+# Files refreshed by OpenWrt kernel bump 6.12.116 -> 6.12.117 -> 6.12.118
+# (chasey-dev/immortalwrt-mt798x-rebase commits 4a0c682e4825 + 8d054d984a54).
+# Only paths under target/linux/generic and target/linux/mediatek (the two trees
+# built for mediatek/filogic) are synced; our own 999-ppe-46 patch and the
+# board DTS/PHY patches are left untouched.
+target/linux/generic/kernel-6.12
+target/linux/generic/backport-6.12/211-01-v6.19-bitfield-Add-less-checking-__FIELD_-GET-PREP.patch
+target/linux/generic/backport-6.12/211-02-v6.19-bitfield-Add-non-constant-field_-prep-get-helpers.patch
+target/linux/generic/backport-6.12/602-02-v6.14-net-pcs-pcs-mtk-lynxi-implement-pcs_inband_caps-meth.patch
+target/linux/generic/backport-6.12/615-v6.18-net-l2tp-reset-skb-control-buffer.patch
+target/linux/generic/backport-6.12/622-v6.18-ppp-remove-rwlock-usage.patch
+target/linux/generic/backport-6.12/623-v6.18-pppoe-remove-rwlock-usage.patch
+target/linux/generic/backport-6.12/624-v6.18-pppoe-drop-sock-reference-counting-on-fast-path.patch
+target/linux/generic/backport-6.12/731-v6.18-net-mediatek-wed-Introduce-MT7992-WED-support-to-MT7.patch
+target/linux/generic/backport-6.12/733-v6.18-net-mtk-wed-add-dma-mask-limitation-and-GFP_DMA32-fo.patch
+target/linux/generic/backport-6.12/781-v7.1-net-mvneta-support-EPROBE_DEFER-when-reading-MAC-add.patch
+target/linux/generic/backport-6.12/945-v6.16-irqchip-msi-lib-Honour-the-MSI_FLAG_NO_AFFINITY-flag.patch
+target/linux/generic/hack-6.12/204-module_strip.patch
+target/linux/generic/hack-6.12/205-kconfig-abort-configuration-on-unset-symbol.patch
+target/linux/generic/hack-6.12/259-regmap_dynamic.patch
+target/linux/generic/hack-6.12/750-net-pcs-mtk-lynxi-workaround-2500BaseX-no-an.patch
+target/linux/generic/hack-6.12/902-debloat_proc.patch
+target/linux/generic/pending-6.12/203-kallsyms_uncompressed.patch
+target/linux/generic/pending-6.12/300-mips_expose_boot_raw.patch
+target/linux/generic/pending-6.12/402-mtd-spi-nor-write-support-for-minor-aligned-partitions.patch
+target/linux/generic/pending-6.12/460-mtd-cfi_cmdset_0002-no-erase_suspend.patch
+target/linux/generic/pending-6.12/461-mtd-cfi_cmdset_0002-add-buffer-write-cmd-timeout.patch
+target/linux/generic/pending-6.12/479-mtd-spi-nor-add-xtx-xt25f128b.patch
+target/linux/generic/pending-6.12/650-net-pppoe-implement-GRO-support.patch
+target/linux/generic/pending-6.12/681-net-remove-NETIF_F_GSO_FRAGLIST-from-NETIF_F_GSO_SOF.patch
+target/linux/generic/pending-6.12/739-03-net-pcs-pcs-mtk-lynxi-add-platform-driver-for-MT7988.patch
+target/linux/generic/pending-6.12/810-pci_disable_common_quirks.patch
+target/linux/generic/pending-6.12/834-ledtrig-libata.patch
+target/linux/mediatek/patches-6.12/436-drivers-mtd-spi-nor-Add-calibration-support-for-spi-.patch
+target/linux/mediatek/patches-6.12/740-net-pcs-mtk_lynxi-add-mt7987-support.patch
+target/linux/mediatek/patches-6.12/741-net-pcs-mtk_lynxi-add-phya-tx-rx-clock-path.patch
