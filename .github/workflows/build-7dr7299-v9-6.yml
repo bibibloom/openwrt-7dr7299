@@ -212,14 +212,12 @@ jobs:
             || { echo 'FAIL: 6.12.118 kernel hash drift'; exit 1; }
           for gone in target/linux/generic/backport-6.12/743-06-v7.3-net-dsa-mt7530-check-bus_read-error-in-core_rmw.patch \
                       target/linux/generic/backport-6.12/743-07-v7.3-net-dsa-mt7530-check-CORE_PLL_GROUP4-access.patch \
-                      target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch \
-                      target/linux/mediatek/patches-6.12/999-backport-01-v6.14-net-phylink-use-pcs_neg_mode-in-phylink_mac_pcs_get_state.patch \
-                      target/linux/mediatek/patches-6.12/999-backport-02-v6.14--net-phylink-pass-neg_mode-into-.pcs_get_state-method.patch \
-                      target/linux/mediatek/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch \
-                      target/linux/mediatek/patches-6.12/999-backport-04-v6.14--net-phylink-use-neg_mode-in-phylink_mii_c22_pcs_decode_state.patch \
-                      target/linux/mediatek/patches-6.12/999-backport-05-v6.14--net-phylink-provide-fixed-state-for-1000base-X-and-2500base-X.patch; do
+                      target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch; do
             test ! -e "$gone" || { echo "FAIL: upstream-included patch must be removed: $gone"; exit 1; }
           done
+          grep -q 'FIELD_GET(SGMII_BMSR, bm)' \
+            target/linux/mediatek/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch \
+            || { echo 'FAIL: 999-backport-03 not rebased onto 6.12.117 pcs-mtk-lynxi.c'; exit 1; }
           grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
             target/linux/mediatek/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch \
             || { echo 'FAIL: 983e81b9 (999-eth-48 v2) missing'; exit 1; }

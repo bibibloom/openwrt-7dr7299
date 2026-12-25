@@ -80,6 +80,18 @@ grep -q '^LINUX_VERSION-6.12 = .118$' target/linux/generic/kernel-6.12 \
 grep -q '^LINUX_KERNEL_HASH-6.12.118 = 08308460320e852ac0745b2be3c7ae1cd81bdad713506ed7d817ba1ec9e1a5a5$' \
   target/linux/generic/kernel-6.12 \
   || { echo "FAIL: 6.12.118 kernel hash drift"; exit 1; }
+# V9.6 (rebase 999-backport-03): Linux 6.12.117 reworked mtk_pcs_lynxi_get_state()
+# to check regmap_read() return values, so the stock 6.14 neg_mode backport hunk
+# no longer matches pcs-mtk-lynxi.c.  Rebased onto the new context (keeps the
+# neg_mode argument so the 999-backport-01..05 phylink neg_mode series still
+# compiles against 6.12.118).
+BAD03="$soc/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch"
+sed 's/\r$//' "$project/patches/6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch" \
+  > "$BAD03"
+grep -q 'phylink_mii_c22_pcs_decode_state(state, neg_mode,' "$BAD03" \
+  || { echo "FAIL: 999-backport-03 rebase missing neg_mode call"; exit 1; }
+grep -q 'FIELD_GET(SGMII_BMSR, bm)' "$BAD03" \
+  || { echo "FAIL: 999-backport-03 rebase missing 6.12.117 bm context"; exit 1; }
 # V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
 # and mtk_poll_mac123_idle() so PSE_OQ stops taking new packets while XGMAC
 # drains remaining ones on MAC link-down (MT7988).

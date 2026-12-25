@@ -4,14 +4,3 @@
 target/linux/generic/backport-6.12/743-06-v7.3-net-dsa-mt7530-check-bus_read-error-in-core_rmw.patch
 target/linux/generic/backport-6.12/743-07-v7.3-net-dsa-mt7530-check-CORE_PLL_GROUP4-access.patch
 target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch
-# 6.12.118 upstream already carries the v6.14 phylink neg_mode backports;
-# chasey 8d054d984a54 removed the whole 999-backport series. Keeping them
-# breaks pcs-mtk-lynxi.c against 741-net-pcs-mtk-lynxi-add-phya-tx-rx-clock-path.
-target/linux/mediatek/patches-6.12/999-backport-01-v6.14-net-phylink-use-pcs_neg_mode-in-phylink_mac_pcs_get_state.patch
-target/linux/mediatek/patches-6.12/999-backport-02-v6.14--net-phylink-pass-neg_mode-into-.pcs_get_state-method.patch
-target/linux/mediatek/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch
-target/linux/mediatek/patches-6.12/999-backport-04-v6.14--net-phylink-use-neg_mode-in-phylink_mii_c22_pcs_decode_state.patch
-target/linux/mediatek/patches-6.12/999-backport-05-v6.14--net-phylink-provide-fixed-state-for-1000base-X-and-2500base-X.patch
-target/linux/mediatek/patches-6.12/999-backport-06-v6.18-net-ethtool-change-rx-ring-count-query-path.patch
-target/linux/mediatek/patches-6.12/999-backport-07-v6.18-mtk_eth_soc-use-generic-allocator-for-SRAM.patch
-target/linux/mediatek/patches-6.12/999-backport-08-v6.18-arm64-dts-mediatek-mt7988-add-generic-sram-node.patch
