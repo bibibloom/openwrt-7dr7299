@@ -33,4 +33,4 @@ target/linux/generic/pending-6.12/810-pci_disable_common_quirks.patch
 target/linux/generic/pending-6.12/834-ledtrig-libata.patch
 target/linux/mediatek/patches-6.12/436-drivers-mtd-spi-nor-Add-calibration-support-for-spi-.patch
 target/linux/mediatek/patches-6.12/740-net-pcs-mtk_lynxi-add-mt7987-support.patch
-target/linux/mediatek/patches-6.12/741-net-pcs-mtk_lynxi-add-phya-tx-rx-clock-path.patch
+target/linux/mediatek/patches-6.12/741-net-pcs-mtk-lynxi-add-phya-tx-rx-clock-path.patch
