@@ -215,9 +215,9 @@ jobs:
                       target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch; do
             test ! -e "$gone" || { echo "FAIL: upstream-included patch must be removed: $gone"; exit 1; }
           done
-          grep -q 'FIELD_GET(SGMII_BMSR, bm)' \
+          grep -q 'bmsr, FIELD_GET(SGMII_LPA, adv)' \
             target/linux/mediatek/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch \
-            || { echo 'FAIL: 999-backport-03 not rebased onto 6.12.117 pcs-mtk-lynxi.c'; exit 1; }
+            || { echo 'FAIL: 999-backport-03 not rebased onto 6.12.117+750 pcs-mtk-lynxi.c'; exit 1; }
           grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
             target/linux/mediatek/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch \
             || { echo 'FAIL: 983e81b9 (999-eth-48 v2) missing'; exit 1; }
