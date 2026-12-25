@@ -87,7 +87,24 @@ test -f "$IWUC" || { echo "FAIL: $IWUC missing"; exit 1; }
 cp "$project/overlay/iwinfo-per-phy-country/iwinfo.uc" "$IWUC"
 grep -q 'NL80211_CMD_GET_INTERFACE' "$IWUC" \
   || { echo "FAIL: iwinfo.uc overlay broken"; exit 1; }
-echo "V9.4 kernel/iwinfo per-wiphy country + mtkhnat flowtable guard installed"
+
+# V9.4: firewall4 userspace half of the hw-offload guard (015).  999-ppe-46
+# keeps the kernel from oopsing if a "flags offload" flowtable ever reaches
+# mtk_ppe; this patch stops fw4 from generating that rule while HNAT is live
+# (resolve_hw_offload_devices() sees /sys/kernel/debug/hnat and drops
+# flow_offloading_hw to the software path).  HNAT (mtkhnat.ko + WHNAT) keeps
+# doing the real hardware acceleration, and cold boots no longer freeze.
+# DO NOT patch LuCI's zones.js: on this 25.12 LuCI uci.js has no commit()
+# and the global L has no reload(), so a zones.js patch calling them throws
+# and aborts Map.save() (no "等待配置应用" dialog; the offload option snaps
+# back to "无" after reload).
+FW4P="package/network/config/firewall4/patches"
+test -d "$FW4P" || { echo "FAIL: $FW4P missing"; exit 1; }
+sed 's/\r$//' "$project/patches/firewall4/015-7dr7299-firewall4-hnat-guard.patch" \
+  > "$FW4P/015-7dr7299-firewall4-hnat-guard.patch"
+grep -q 'MTK HNAT is active' "$FW4P/015-7dr7299-firewall4-hnat-guard.patch" \
+  || { echo "FAIL: 015 fw4 HNAT guard content broken"; exit 1; }
+echo "V9.4 kernel + firewall4 HNAT guards, iwinfo per-wiphy country installed"
 
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
