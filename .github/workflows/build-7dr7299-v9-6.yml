@@ -212,7 +212,8 @@ jobs:
             || { echo 'FAIL: 6.12.118 kernel hash drift'; exit 1; }
           for gone in target/linux/generic/backport-6.12/743-06-v7.3-net-dsa-mt7530-check-bus_read-error-in-core_rmw.patch \
                       target/linux/generic/backport-6.12/743-07-v7.3-net-dsa-mt7530-check-CORE_PLL_GROUP4-access.patch \
-                      target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch; do
+                      target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch \
+                      target/linux/mediatek/patches-6.12/999-wed-22-Refactor-WDMA-RESV_BUFF-to-avoid-wdma-tx-hang.patch; do
             test ! -e "$gone" || { echo "FAIL: upstream-included patch must be removed: $gone"; exit 1; }
           done
           grep -q 'bmsr, FIELD_GET(SGMII_LPA, adv)' \
