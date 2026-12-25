@@ -1,0 +1,176 @@
+From 80305a5a00055049fd3b286fd25425f0e716001f Mon Sep 17 00:00:00 2001
+From: developer <developer@mediatek.com>
+Date: Mon, 14 Dec 2026 10:48:21 +0800
+Subject: [PATCH] =?UTF-8?q?[[B0=20roaming=20performance=20autotest]=20P87?=
+ =?UTF-8?q?=20Agent->Controller=20ICMP=E6=BC=AB=E6=B8=B8Thandover=E8=B6=85?=
+ =?UTF-8?q?80ms(80-90ms)=EF=BC=8CFT=20Auth=E6=9C=9F=E9=97=B4UniCmd(0x3)/de?=
+ =?UTF-8?q?l=5Ffoe=E6=8E=A7=E5=88=B6=E9=9D=A2=E8=80=97=E6=97=B611-15ms]?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+[Description]
+Change mtk_hnat entry_delete_by_mac() to iterate a per-PPE bind bitmap
+instead of scanning the full FOE table during roaming cleanup.
+
+[Root Cause]
+entry_delete_by_mac() linearly scans all FOE entries across every PPE
+on each roaming event (~11-15ms), blocking workqueue processing and
+delaying post-roaming packet dequeue.
+
+[Solution]
+Add foe_bind_bitmap[MAX_PPE_NUM] to struct mtk_hnat. foe_bind_bitmap_set()
+sets the bit whenever an FOE entry is committed to BIND in hnat_nf_hook.c.
+entry_delete_by_mac() iterates only the set bits: stale bits are cleared
+with an atomic double-check, and a matched entry's bit is cleared under
+entry_lock before the entry is invalidated, so a concurrent re-bind is
+not lost. The bitmap is allocated in hnat_start() (probe fails on
+allocation failure), freed in hnat_stop() and cleared in hnat_warm_init().
+
+[How to Verify]
+Build mtkhnat.ko and sysupgrade ITB on P133 (MT7988A, kernel 6.12) and
+verify FT roaming performance autotest without regression.
+
+[Info to Customer]
+Optimize HWNAT FOE entry deletion by MAC using a per-PPE bind bitmap
+to reduce roaming control-plane latency.
+
+Change-Id: I93845915863a6b206d44351fb15495f87803ead3
+---
+ .../net/ethernet/mediatek/mtk_hnat/hnat.c     | 40 +++++++++++++++++--
+ .../net/ethernet/mediatek/mtk_hnat/hnat.h     |  2 +
+ .../ethernet/mediatek/mtk_hnat/hnat_nf_hook.c |  6 +++
+ 3 files changed, 44 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+index 2fc82d76c..c7c6039c1 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+@@ -11,6 +11,7 @@
+  *   Copyright (C) 2016-2017 John Crispin <blogic@openwrt.org>
+  */
+ 
++#include <linux/bitmap.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/delay.h>
+ #include <linux/etherdevice.h>
+@@ -388,6 +389,22 @@ int entry_ip_cmp(struct foe_entry *entry,
+ 	return ret;
+ }
+ 
++/* Every path that sets an entry to BIND must call this. */
++void foe_bind_bitmap_set(struct foe_entry *entry)
++{
++	struct foe_entry *table;
++	int i;
++
++	for (i = 0; i < CFG_PPE_NUM; i++) {
++		table = hnat_priv->foe_table_cpu[i];
++		if (table && entry >= table && entry < table + hnat_priv->foe_etry_num) {
++			smp_mb__before_atomic();	/* BIND visible before bit */
++			set_bit(entry - table, hnat_priv->foe_bind_bitmap[i]);
++			return;
++		}
++	}
++}
++
+ int entry_delete_by_mac(u8 *mac)
+ {
+ 	struct foe_entry *entry = NULL;
+@@ -401,12 +418,20 @@ int entry_delete_by_mac(u8 *mac)
+ 	}
+ 
+ 	for (i = 0; i < CFG_PPE_NUM; i++) {
+-		entry = hnat_priv->foe_table_cpu[i];
+ 		cnt = 0;
+-		for (index = 0; index < hnat_priv->foe_etry_num; entry++, index++) {
+-			if (entry->bfib1.state == BIND &&
+-			    entry_mac_cmp(entry, mac, ENTRY_CMP_ANY)) {
++		for_each_set_bit(index, hnat_priv->foe_bind_bitmap[i], hnat_priv->foe_etry_num) {
++			entry = hnat_priv->foe_table_cpu[i] + index;
++			if (entry->bfib1.state != BIND) {
++				clear_bit(index, hnat_priv->foe_bind_bitmap[i]);
++				smp_mb__after_atomic();	/* clear before re-check state */
++				if (entry->bfib1.state != BIND)
++					continue;
++				set_bit(index, hnat_priv->foe_bind_bitmap[i]);
++			}
++			if (entry_mac_cmp(entry, mac, ENTRY_CMP_ANY)) {
+ 				spin_lock_bh(&hnat_priv->entry_lock);
++				clear_bit(index, hnat_priv->foe_bind_bitmap[i]);
++				smp_mb__after_atomic();	/* clear before INVALID */
+ 				__entry_delete(entry);
+ 				spin_unlock_bh(&hnat_priv->entry_lock);
+ 				if (debug_level >= 2)
+@@ -1442,6 +1467,10 @@ static int hnat_start(u32 ppe_id)
+ 	dev_info(hnat_priv->dev, "PPE%d entry number = %d\n",
+ 		 ppe_id, hnat_priv->foe_etry_num);
+ 
++	hnat_priv->foe_bind_bitmap[ppe_id] = bitmap_zalloc(hnat_priv->foe_etry_num, GFP_KERNEL);
++	if (!hnat_priv->foe_bind_bitmap[ppe_id])
++		return -ENOMEM;	/* freed by hnat_stop() via probe err_out */
++
+ 	writel(hnat_priv->foe_table_dev[ppe_id], hnat_priv->ppe_base[ppe_id] + PPE_TB_BASE);
+ 	memset(hnat_priv->foe_table_cpu[ppe_id], 0, foe_table_sz);
+ 
+@@ -1567,6 +1596,8 @@ static void hnat_stop(u32 ppe_id)
+ 				  hnat_priv->foe_table_cpu[ppe_id],
+ 				  hnat_priv->foe_table_dev[ppe_id]);
+ 	hnat_priv->foe_table_cpu[ppe_id] = NULL;
++	bitmap_free(hnat_priv->foe_bind_bitmap[ppe_id]);
++	hnat_priv->foe_bind_bitmap[ppe_id] = NULL;
+ 	writel(0, hnat_priv->ppe_base[ppe_id] + PPE_TB_BASE);
+ 
+ 	if (hnat_priv->data->per_flow_accounting) {
+@@ -1694,6 +1725,7 @@ int hnat_warm_init(void)
+ 			hnat_priv->foe_etry_num * sizeof(struct foe_entry);
+ 		writel(hnat_priv->foe_table_dev[ppe_id],
+ 		       hnat_priv->ppe_base[ppe_id] + PPE_TB_BASE);
++		bitmap_zero(hnat_priv->foe_bind_bitmap[ppe_id], hnat_priv->foe_etry_num);
+ 		memset(hnat_priv->foe_table_cpu[ppe_id], 0, foe_table_sz);
+ 
+ 		if (hnat_priv->data->version == MTK_HNAT_V1_1)
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
+index c01c665bd..6f619d6dc 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
+@@ -1070,6 +1070,7 @@ struct mtk_hnat {
+ 	void __iomem *ppe_base[MAX_PPE_NUM];
+ 	struct foe_entry *foe_table_cpu[MAX_PPE_NUM];
+ 	dma_addr_t foe_table_dev[MAX_PPE_NUM];
++	unsigned long *foe_bind_bitmap[MAX_PPE_NUM];
+ 	u8 enable;
+ 	u8 enable1;
+ 	struct dentry *root;
+@@ -1585,6 +1586,7 @@ int entry_delete_by_mac(u8 *mac);
+ int entry_delete_by_ip(bool is_ipv4, void *addr);
+ int entry_delete(u32 ppe_id, int index);
+ void __entry_delete(struct foe_entry *entry);
++void foe_bind_bitmap_set(struct foe_entry *entry);
+ int entry_mac_cmp(struct foe_entry *entry, u8 *mac, enum entry_cmp_flags flags);
+ int entry_ip_cmp(struct foe_entry *entry, bool is_ipv4, void *addr, enum entry_cmp_flags flags);
+ bool pppoe_br_rule_exist(const struct pppoe_br_rule *rule);
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+index 01c33b5e7..b3194a499 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+@@ -2159,6 +2159,9 @@ static int hnat_foe_entry_commit(struct foe_entry *foe,
+ 	/* We must ensure all info has been updated */
+ 	dma_wmb();
+ 
++	if (state == BIND)
++		foe_bind_bitmap_set(foe);
++
+ 	return 0;
+ }
+ 
+@@ -4136,6 +4139,9 @@ static int mtk_464xlat_post_process(struct sk_buff *skb, const struct net_device
+ 	wmb();
+ 	memcpy(foe, &entry, sizeof(struct foe_entry));
+ 
++	if (entry.bfib1.state == BIND)
++		foe_bind_bitmap_set(foe);
++
+ 	return 0;
+ }
+ 

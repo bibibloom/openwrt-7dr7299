@@ -73,6 +73,44 @@ sed 's/\r$//' "$project/patches/6.12/999-ppe-46-mtk_ppe-offload-refuse-hw-offloa
   > "$KPATCH/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch"
 grep -q 'mtk_flow_hnat_enabled' "$KPATCH/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch" \
   || { echo "FAIL: 999-ppe-46 content broken"; exit 1; }
+
+# V9.5: two official MediaTek HNAT fixes for the 6.12 mtk_hnat driver source
+# (target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat).
+# Both apply with --fuzz=0 to the pinned base in upstream commit order:
+# 1) 73c90fec: WiFi TID follows DSCP change of bound flow (re-learn WiFi
+#    entry + PPPoE/NAT66/DS-Lite/MAP-E/6RD/464XLAT DSCP updates).
+# 2) 80305a5a: per-PPE foe_bind_bitmap[] for entry_delete_by_mac(), cutting
+#    FT roaming control-plane cleanup from ~11-15ms full-FOE scan to bitmap
+#    iteration (MT7988A, kernel 6.12).
+HNAT_SRC="target/linux/mediatek/files-6.12"
+test -f "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c" \
+  || { echo "FAIL: mtk_hnat driver source missing"; exit 1; }
+sed 's/\r$//' "$project/patches/6.12/hnat-wifi-tid-dscp-73c90fec.patch" \
+  | patch -p1 -d "$HNAT_SRC" --forward --fuzz=0
+sed 's/\r$//' "$project/patches/6.12/hnat-ft-roaming-bind-bitmap-80305a5a.patch" \
+  | patch -p1 -d "$HNAT_SRC" --forward --fuzz=0
+grep -q 'bool relearn;' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c" \
+  || { echo "FAIL: HNAT DSCP/TID fix not applied"; exit 1; }
+grep -q 'foe_bind_bitmap_set' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c" \
+  || { echo "FAIL: HNAT FT roaming bitmap fix not applied"; exit 1; }
+echo "V9.5: HNAT WiFi DSCP/TID + FT roaming bind bitmap applied"
+
+# V9.5: dropbear CVE-2026-146431 ECDSA timing side-channel backport (three
+# patches from chasey-dev 6b6cb497, for the pinned dropbear 2025.89).
+# Guard the version so a future upgrade to 2026.95 (which already includes
+# these fixes) can never apply them twice.
+DBP="package/network/services/dropbear/patches"
+grep -q 'PKG_VERSION:=2025.89' package/network/services/dropbear/Makefile \
+  || { echo "FAIL: dropbear version is not 2025.89; review CVE backport"; exit 1; }
+test -d "$DBP" || { echo "FAIL: $DBP missing"; exit 1; }
+for p in 920-bignum-add-m_mp_burn.patch \
+         921-libtomcrypt-avoid-timing-leakage-in-ltc_ecc_mulmod_timing.patch \
+         922-ecdsa-apply-randomisation-to-ecdsa-signing.patch; do
+  sed 's/\r$//' "$project/patches/dropbear/$p" > "$DBP/$p"
+  grep -q '^diff --git' "$DBP/$p" || { echo "FAIL: dropbear patch broken: $p"; exit 1; }
+done
+echo "V9.5: dropbear CVE-2026-146431 ECDSA timing backport installed"
+
 sed 's/\r$//' "$project/patches/6.12/110-nl80211-get-country-per-wiphy.patch" \
   > package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch
 test -s package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch \
@@ -88,7 +126,7 @@ cp "$project/overlay/iwinfo-per-phy-country/iwinfo.uc" "$IWUC"
 grep -q 'NL80211_CMD_GET_INTERFACE' "$IWUC" \
   || { echo "FAIL: iwinfo.uc overlay broken"; exit 1; }
 
-# V9.4: firewall4 userspace half of the hw-offload guard (015).  999-ppe-46
+# V9.4/V9.5: firewall4 userspace half of the hw-offload guard (015).  999-ppe-46
 # keeps the kernel from oopsing if a "flags offload" flowtable ever reaches
 # mtk_ppe; this patch stops fw4 from generating that rule while HNAT is live
 # (resolve_hw_offload_devices() sees /sys/kernel/debug/hnat and drops
@@ -104,7 +142,7 @@ sed 's/\r$//' "$project/patches/firewall4/015-7dr7299-firewall4-hnat-guard.patch
   > "$FW4P/015-7dr7299-firewall4-hnat-guard.patch"
 grep -q 'MTK HNAT is active' "$FW4P/015-7dr7299-firewall4-hnat-guard.patch" \
   || { echo "FAIL: 015 fw4 HNAT guard content broken"; exit 1; }
-echo "V9.4 kernel + firewall4 HNAT guards, iwinfo per-wiphy country installed"
+echo "V9.4/V9.5 kernel + firewall4 HNAT guards, iwinfo per-wiphy country installed"
 
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
@@ -123,6 +161,9 @@ sed 's/\r$//' \
 # 51-patch sequence was verified to apply cleanly (fuzz<=2, zero .rej) on a
 # fresh extract of the pinned tarball. Skipped upstream patches overlap our
 # 011/012 OWE fixes or reference code paths that do not exist in this tree.
+# V9.5 (060): PMF robust action category MSB bypass fix (SAEnguine disclosure
+# 2026-12-12, issue 8) - mask category & 0x7f in PMF_RobustFrameClassify to
+# match APMsgTypeSubst, plus truncated-frame bounds check (upstream 053).
 for p in \
   028-fix-stale-tx-power-report.patch \
   029-fix-PeerProbeReqSanity.patch \
@@ -155,7 +196,8 @@ for p in \
   056-fix-wnm-btm-req-length-check-placement.patch \
   057-fix-rrm-nr-rsp-buf-check-placement.patch \
   058-fix-rrm-sanity-invalid-msglen-return.patch \
-  059-noop-cfg80211-os-reg-hint-country-98-fix.patch; do
+  059-noop-cfg80211-os-reg-hint-country-98-fix.patch \
+  060-fix-pmf-robust-category-msb-bypass.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
@@ -394,6 +436,32 @@ fi
 exit 0
 EOF
 chmod 0755 files/etc/uci-defaults/94-7dr7299-hnat.sh
+
+# V9.5: zram swap (1GB device). kmod-zram + zram-swap are selected in the
+# variant config (KERNEL_ZRAM_BACKEND_ZSTD/LZ4/LZO). Here: sysctl tuning +
+# uci-defaults for the zram-swap init script (which reads
+# system.@system[0].zram_size_mb / zram_comp_algo from /etc/config/system).
+# 512MB zram swap, zstd backend (zram.init default 'lzo' is overridden).
+install -d files/etc/sysctl.d files/etc/uci-defaults
+cat > files/etc/sysctl.d/99-7dr7299-zram.conf <<'EOF'
+# zram swap tuning for a 1GB device (kernel-side WARP/HNAT/DMA memory is
+# reserved and never swapped; swappiness only steers userspace pages).
+# zram hits cost RAM-speed IO, so prefer swapping over evicting page cache.
+vm.swappiness = 100
+vm.vfs_cache_pressure = 150
+EOF
+cat > files/etc/uci-defaults/95-7dr7299-zram.sh <<'EOF'
+#!/bin/sh
+[ -e "/lib/modules/$(uname -r)/zram.ko" ] || exit 0
+uci -q set system.@system[0].zram_size_mb='512'
+uci -q set system.@system[0].zram_comp_algo='zstd'
+uci -q commit system
+exit 0
+EOF
+chmod 0755 files/etc/uci-defaults/95-7dr7299-zram.sh
+grep -q 'zram_size_mb' files/etc/uci-defaults/95-7dr7299-zram.sh \
+  && grep -q 'vm.swappiness' files/etc/sysctl.d/99-7dr7299-zram.conf \
+  && echo "V9.5 zram uci-defaults + sysctl tuning installed"
 
 # 5G default stays 160MHz (52/EHT160): beacon 50ms and DAT 80MHz patches were
 # evaluated on-device 2026-12-18 and rejected (beacon interval does not move

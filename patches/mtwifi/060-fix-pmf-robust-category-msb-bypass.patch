@@ -1,0 +1,47 @@
+From: rebase <rebase@local>
+Subject: [PATCH] fix PMF robust action category MSB bypass (SAEnguine issue 8)
+
+PMF_RobustFrameClassify() read the action category byte raw, while
+APMsgTypeSubst() masks it with 0x7f. A station can set the MSB of the
+category field (e.g. 0x85) so the robust-frame classifier falls through
+to the default branch and returns NORMAL_FRAME, bypassing the PMF
+protected-action requirement while the frame is still routed to the
+driver action handlers (oss-security "SAEnguine" disclosure,
+2026-12-12, PoC 09_pmf_category_bit.py).
+
+Mask the low seven bits in PMF_RobustFrameClassify() to match
+APMsgTypeSubst(), so MSB-set frames classify by their low bits and
+robust categories require PMF protection again. Also put the msg_len
+parameter (scaffold added in 041) to work: reject truncated action
+frames before the category byte is read, mirroring the upstream 053
+bounds checks.
+
+Adapted from chasey-dev 053-fix-pmf-action-category-handling; the
+APMsgTypeSubst dispatch rework was not applicable (our tree already
+masks at dispatch), only the bounds check and the PMF classifier mask
+are carried.
+
+--- a/mt_wifi/common/security/pmf/pmf.c
++++ b/mt_wifi/common/security/pmf/pmf.c
+@@ -1035,7 +1035,7 @@
+ 			 || (IsRx && (pHdr->FC.Wep == 0))) {
+ 			if (frame_len < (octet_idx + 1))
+ 				return NORMAL_FRAME;
+-			Category = (UCHAR) (pHdr->Octet[octet_idx]);
++			Category = (UCHAR) (pHdr->Octet[octet_idx] & 0x7f);
+
+ 			switch (Category) {
+ 			/* Refer to IEEE 802.11w Table7-24 */
+--- a/mt_wifi/ap/ap_mlme.c
++++ b/mt_wifi/ap/ap_mlme.c
+@@ -664,5 +664,9 @@
+
+ 	case SUBTYPE_ACTION:
+ 	case SUBTYPE_ACTION_NO_ACK:
++		/* Reject frames shorter than the computed header before
++		 * reading the category byte (bounds check, upstream 053). */
++		if (msg_len <= hdr_len)
++			return FALSE;
+ 		*Machine = ACTION_STATE_MACHINE;
+ 		/*  Sometimes Sta will return with category bytes with MSB = 1, if they receive catogory out of their support */
+
