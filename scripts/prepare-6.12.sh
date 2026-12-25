@@ -100,8 +100,8 @@ grep -q 'bmsr, FIELD_GET(SGMII_LPA, adv)' "$BAD03" \
 PCS03="$soc/patches-6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch"
 sed 's/\r$//' "$project/patches/6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch" \
   > "$PCS03"
-grep -q 'state->link = false;' "$PCS03" \
-  || { echo "FAIL: 999-pcs-03 rebase missing state->link fix"; exit 1; }
+grep -q 'unsigned int bm, adv;' "$PCS03" \
+  || { echo "FAIL: 999-pcs-03 rebase missing bmsr-variable drop"; exit 1; }
 grep -q 'FIELD_GET(SGMII_BMSR, bm)' "$PCS03" \
   || { echo "FAIL: 999-pcs-03 rebase missing FIELD_GET(SGMII_BMSR, bm)"; exit 1; }
 # V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
