@@ -104,6 +104,15 @@ grep -q 'unsigned int bm, adv;' "$PCS03" \
   || { echo "FAIL: 999-pcs-03 rebase missing bmsr-variable drop"; exit 1; }
 grep -q 'FIELD_GET(SGMII_BMSR, bm)' "$PCS03" \
   || { echo "FAIL: 999-pcs-03 rebase missing FIELD_GET(SGMII_BMSR, bm)"; exit 1; }
+# V9.6 (fix 999-pcs-07): the upstream link_poll patch moves the old
+# get_state() regmap_read error path (state->link = false;) into the new
+# value-typed mtk_pcs_lynxi_update_state(), which fails to compile
+# ("invalid type argument of '->'"). Fix that line to state.link = false;.
+PCS07="$soc/patches-6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch"
+sed 's/\r$//' "$project/patches/6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch" \
+  > "$PCS07"
+grep -Eq '^\+[[:space:]]+state\.link = false;$' "$PCS07" \
+  || { echo "FAIL: 999-pcs-07 fix missing state.link = false;"; exit 1; }
 # V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
 # and mtk_poll_mac123_idle() so PSE_OQ stops taking new packets while XGMAC
 # drains remaining ones on MAC link-down (MT7988).

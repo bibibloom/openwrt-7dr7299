@@ -222,6 +222,9 @@ jobs:
           grep -q 'FIELD_GET(SGMII_BMSR, bm)' \
             target/linux/mediatek/patches-6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch \
             || { echo 'FAIL: 999-pcs-03 not rebased onto 6.12.118 pcs-mtk-lynxi.c'; exit 1; }
+          grep -Eq '^\+[[:space:]]+state\.link = false;$' \
+            target/linux/mediatek/patches-6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch \
+            || { echo 'FAIL: 999-pcs-07 state.link compile fix missing'; exit 1; }
           grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
             target/linux/mediatek/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch \
             || { echo 'FAIL: 983e81b9 (999-eth-48 v2) missing'; exit 1; }
