@@ -1,4 +1,4 @@
-name: Build TP-Link 7DR7299 6.12 (V9.6 = kernel 6.12.118 + 4ee9f964 HNAT hook RCU + 983e81b9 PSE link v2)
+name: Build TP-Link 7DR7299 6.12 (V9.7 = per-wiphy driver regdom hint + V9.6 base)
 
 on:
   workflow_dispatch:
@@ -147,7 +147,7 @@ jobs:
                    056-fix-wnm-btm-req-length-check-placement.patch \
                    057-fix-rrm-nr-rsp-buf-check-placement.patch \
                    058-fix-rrm-sanity-invalid-msglen-return.patch \
-                   059-noop-cfg80211-os-reg-hint-country-98-fix.patch \
+                   059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
                    060-fix-pmf-robust-category-msb-bypass.patch; do
             test -s "package/mtk/drivers/mt_wifi7/patches/$p" \
               || { echo "FAIL: mtwifi batch patch missing: $p"; exit 1; }
@@ -175,10 +175,19 @@ jobs:
           # 4) wifi-scripts ucode overlay: per-wiphy get_country for CLI consumers.
           grep -q 'NL80211_CMD_GET_INTERFACE' package/network/config/wifi-scripts/files-ucode/usr/share/ucode/iwinfo.uc \
             || { echo 'FAIL: iwinfo.uc per-wiphy overlay broken'; exit 1; }
-          # 5) 059 no-op driver hint MUST stay (V9.3 behavior; validated live:
-          #    per-phy regdom updates still work with 059 in place).
-          test -s package/mtk/drivers/mt_wifi7/patches/059-noop-cfg80211-os-reg-hint-country-98-fix.patch \
-            || { echo 'FAIL: 059 no-op hint patch must be retained in V9.5'; exit 1; }
+          # 5) 059 keeps the vendor driver hint for per-wiphy regdom; the
+          #    global "98" intersection is blocked in the kernel instead.
+          test -s package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+            || { echo 'FAIL: 059 keep-hint patch missing from build tree'; exit 1; }
+          grep -q 'regulatory_hint(pCfg80211_CB->pCfg80211_Wdev->wiphy' \
+            package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+            || { echo 'FAIL: 059 keep-hint content broken'; exit 1; }
+          # 5b) V9.7 kernel regdom split: driver hints are per-wiphy only.
+          test -s target/linux/generic/hack-6.12/999-cfg80211-driver-hint-per-wiphy-only.patch \
+            || { echo 'FAIL: 999-cfg80211-driver-hint kernel patch missing'; exit 1; }
+          grep -q 'driver_request->intersect = false;' \
+            target/linux/generic/hack-6.12/999-cfg80211-driver-hint-per-wiphy-only.patch \
+            || { echo 'FAIL: 999-cfg80211-driver-hint content broken'; exit 1; }
           # 6) 060 PMF robust category MSB bypass fix (SAEnguine issue 8).
           test -s package/mtk/drivers/mt_wifi7/patches/060-fix-pmf-robust-category-msb-bypass.patch \
             || { echo 'FAIL: 060 PMF category patch missing from build tree'; exit 1; }
@@ -376,7 +385,9 @@ jobs:
             "$image" "$manifest" bin/targets/mediatek/filogic/config.buildinfo \
             "$GITHUB_WORKSPACE/release_files"
 
+      # V9.7: releases are OFF by default; only publish when explicitly requested.
       - name: Publish V9.6 release
+        if: ${{ inputs.publish_release == true }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v9.6-${{ github.run_number }}
@@ -386,7 +397,7 @@ jobs:
             - 国家码显示修复（V9.4 新增）：libiwinfo nl80211 按 wiphy 查询 regdom（110 补丁）+ wifi-scripts iwinfo.uc 同逻辑覆盖——2.4G/5G 各自显示自己的国家码，不再显示内核 global 冲突交集 "98"。实验证实：per-phy regdom 在任何配置下均正确，global "98" 进入后粘死且 iw reg set 无法恢复（仅重启恢复），per-wiphy 读取彻底绕开该显示层缺陷
             - 硬件流量分载守卫·内核层（V9.4 新增，999-ppe-46）：mtk_ppe flowoffload 检测 mediatek,mtk-hnat 节点，HNAT 激活时拒绝 nft flowtable 硬件分载请求——修复 LuCI 选「硬件流量分载」触发 mtk_flow_offload_replace Oops→3 秒重启→apply 回滚的问题
             - 硬件流量分载守卫·fw4 层（V9.4 新增，015）：fw4.uc 的 resolve_hw_offload_devices() 检测 /sys/kernel/debug/hnat，HNAT 激活时忽略 flow_offloading_hw 并回退软件路径，不再生成 "flags offload" flowtable；保留原生 LuCI zones.js（不改 LuCI，避免 25.12 uci.js 无 commit()/L.reload() 导致改卸载选项不弹「等待配置应用」、刷新后回「无」）；硬件加速继续由默认开启的 MediaTek HNAT（94-7dr7299-hnat.sh 设置 turboacc.config.fastpath='mediatek_hnat'）提供，冷启动不再冻死
-            - 保留 V9.3/V9.4 全部内容：mt_wifi7 补丁 deck 60 个（059 no-op 驱动 hint 保留）、94-7dr7299-hnat.sh 开机默认 HNAT、OAF/SQM/honk kmod 内置
+            - 保留 V9.3/V9.4 全部内容：mt_wifi7 补丁 deck 60 个（059 保留驱动 hint）、94-7dr7299-hnat.sh 开机默认 HNAT、OAF/SQM/honk kmod 内置
             - 已知限制：2.4G/5G 同时改国家码时 5G 改动可能丢失（驱动并发 race，实验复现 2 次），单独重改一次 5G 即可生效
             - 默认后台：`http://${{ inputs.lan_ip || '192.168.6.1' }}`（root，空密码）
             - V9.5 新增 060：PMF_RobustFrameClassify 类别字节 &0x7f 掩码 + APMsgTypeSubst 截断帧边界检查，修 SAEnguine 披露问题 8（PMF 类别字节 MSB 绕过），mt_wifi7 deck 59→60
@@ -396,5 +407,6 @@ jobs:
             - V9.6 新增内核升级：6.12.116 -> 6.12.118（hash 08308460...），同步 OpenWrt 117/118 bump 刷新的 generic/mediatek 补丁并移除上游已包含的 743-06/743-07/197，避免补丁冲突
             - V9.6 新增 4ee9f964：MediaTek HNAT hook 注册/注销 RCU 保护（WRITE_ONCE/READ_ONCE hook_toggle + synchronize_net()），防止 HNAT 启停时未过 pre-routing hook 的包被错误绑定到 PPE 端口，HNAT 常开下关键稳定性修复
             - V9.6 新增 983e81b9：MediaTek [HIGH] 999-eth-48 v2，调换 mtk_pse_gdm_enable() 与 mtk_poll_mac123_idle() 调用顺序，防止 PSE_OQ 在 MAC link-down 时继续入队导致 XGMAC 无法排空剩余包（MT7988）
-            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py + defconfig/manifest 双重断言 + 60 补丁计数 + V9.5/V9.6 全量构建树断言（999 + 015 + 110 + iwinfo.uc + 059 + 060 + zram + HNAT 三项 + dropbear CVE + 6.12.118）均通过
+            - V9.7 新增内核 regdom 隔离（999-cfg80211-driver-hint-per-wiphy-only + 059-keep-cfg80211-os-reg-hint-per-wiphy）：借鉴 XDR6088 OSAL "only follow rules from user" 策略，驱动 hint 仅更新自身 wiphy->regd，不再触发 regdom_intersect() 产生 global "98"、也不 reset_regdomains() 影响 hostapd USER 请求的 global regdom；恢复 per-band DAT 信道/功率能力（5G 160MHz、2.4G 40MHz）
+            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py + defconfig/manifest 双重断言 + 60 补丁计数 + V9.5/V9.6/V9.7 全量构建树断言（999 + 015 + 110 + iwinfo.uc + 059 + 060 + zram + HNAT 三项 + dropbear CVE + 6.12.118 + 999-cfg80211-driver-hint）均通过
           files: release_files/*

@@ -141,6 +141,22 @@ sed 's/\r$//' "$project/patches/6.12/999-ppe-46-mtk_ppe-offload-refuse-hw-offloa
 grep -q 'mtk_flow_hnat_enabled' "$KPATCH/999-ppe-46-mtk_ppe-offload-refuse-hw-offload-when-mtkhnat-active.patch" \
   || { echo "FAIL: 999-ppe-46 content broken"; exit 1; }
 
+# V9.7: scope driver regulatory hints to their own wiphy (XDR6088 OSAL
+# "only follow rules from user" policy in mt_osal_cfg80211.c).  Driver hints
+# from CFG80211OS_RegHint() and OSAL mt_cfg80211_sup_band_reinit() update
+# wiphy->regd only; hostapd's USER request remains the sole global regdom
+# authority, so regdom_intersect() never produces alpha2 "98" and per-band
+# DAT channel/power capability is preserved.  Paired with 059-keep-*.patch.
+GHACK="target/linux/generic/hack-6.12"
+test -d "$GHACK" || { echo "FAIL: $GHACK missing"; exit 1; }
+GREG="$GHACK/999-cfg80211-driver-hint-per-wiphy-only.patch"
+sed 's/\r$//' "$project/patches/6.12/999-cfg80211-driver-hint-per-wiphy-only.patch" \
+  > "$GREG"
+grep -q 'driver_request->intersect = false;' "$GREG" \
+  || { echo "FAIL: 999-cfg80211-driver-hint content broken"; exit 1; }
+grep -q 'return -EALREADY;' "$GREG" \
+  || { echo "FAIL: 999-cfg80211-driver-hint global guard missing"; exit 1; }
+
 # V9.5: two official MediaTek HNAT fixes for the 6.12 mtk_hnat driver source
 # (target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat).
 # Both apply with --fuzz=0 to the pinned base in upstream commit order:
@@ -276,7 +292,7 @@ for p in \
   056-fix-wnm-btm-req-length-check-placement.patch \
   057-fix-rrm-nr-rsp-buf-check-placement.patch \
   058-fix-rrm-sanity-invalid-msglen-return.patch \
-  059-noop-cfg80211-os-reg-hint-country-98-fix.patch \
+  059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
   060-fix-pmf-robust-category-msb-bypass.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"

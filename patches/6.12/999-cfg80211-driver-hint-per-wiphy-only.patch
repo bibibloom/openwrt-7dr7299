@@ -1,0 +1,191 @@
+From a1b2c3d4e5f60718293a4b5c6d7e8f901234567 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Mon, 28 Dec 2026 10:00:00 +0800
+Subject: [PATCH] cfg80211: scope driver regulatory hints to their own wiphy
+
+The MTK vendor driver calls regulatory_hint() both from
+CFG80211OS_RegHint() (after every DAT apply) and from the OSAL
+mt_cfg80211_sup_band_reinit() (during band re-init).  Hostapd also
+issues a REQ_SET_REG (NL80211_REGDOM_SET_BY_USER) with the UCI country.
+On 6.12 cfg80211, __reg_process_hint_driver() returns REG_REQ_INTERSECT
+whenever the last request came from userspace, so the driver's DAT
+country (PA on 2.4G, AU on 5G) is intersected with hostapd's CN and
+regdom_intersect() hardcodes the resulting global alpha2 as "98".
+That pseudo-country sticks: LuCI displays "country 98" and the
+intersected global rules are also the strictest possible combination.
+
+The MTK OSAL (mt_osal_cfg80211.c) already implements an "only follow
+rules from user" policy in mt_cfg80211_reg_notifier(): the driver only
+acts on NL80211_REGDOM_SET_BY_USER notifications and ignores driver /
+country-IE regdom changes.  Mirror that split in the kernel regulatory
+core:
+
+  * userspace (hostapd / iw reg set) is the single authority for the
+    global regdom -> real alpha2, no "98";
+  * driver hints only populate/update that wiphy's own regd (from the
+    DAT country), and never intersect with or reset the global regdom.
+
+This keeps per-wiphy regdoms alive (so per-band country display works
+and the vendor DAT channel/power tables are not overridden by the
+kernel CN regdb's max_bw), while eliminating the "98" display bug
+without a blanket no-op of driver hints.
+
+--- a/net/wireless/reg.c
++++ b/net/wireless/reg.c
+@@ -2724,15 +2724,16 @@
+ 	if (lr->initiator == NL80211_REGDOM_SET_BY_USER &&
+ 	    lr->intersect)
+ 		return REG_REQ_IGNORE;
+-	/*
+-	 * Process user requests only after previous user/driver/core
+-	 * requests have been processed
+-	 */
+-	if ((lr->initiator == NL80211_REGDOM_SET_BY_CORE ||
+-	     lr->initiator == NL80211_REGDOM_SET_BY_DRIVER ||
+-	     lr->initiator == NL80211_REGDOM_SET_BY_USER) &&
+-	    regdom_changes(lr->alpha2))
+-		return REG_REQ_IGNORE;
++/*
++ * Process user requests only after previous user/core requests have
++ * been processed.  A driver hint only updates its own wiphy regd
++ * and must never block hostapd's USER request from setting the
++ * global regdom.
++ */
++if ((lr->initiator == NL80211_REGDOM_SET_BY_CORE ||
++     lr->initiator == NL80211_REGDOM_SET_BY_USER) &&
++    regdom_changes(lr->alpha2))
++	return REG_REQ_IGNORE;
+ 
+ 	if (!regdom_changes(user_request->alpha2))
+ 		return REG_REQ_ALREADY_SET;
+@@ -2810,7 +2811,6 @@
+ reg_process_hint_driver(struct wiphy *wiphy,
+ 			struct regulatory_request *driver_request)
+ {
+-	const struct ieee80211_regdomain *regd, *tmp;
+ 	enum reg_request_treatment treatment;
+ 
+ 	treatment = __reg_process_hint_driver(driver_request);
+@@ -2820,22 +2820,22 @@
+ 		break;
+ 	case REG_REQ_IGNORE:
+ 		return REG_REQ_IGNORE;
+-	case REG_REQ_INTERSECT:
+-	case REG_REQ_ALREADY_SET:
+-		regd = reg_copy_regd(get_cfg80211_regdom());
+-		if (IS_ERR(regd))
+-			return REG_REQ_IGNORE;
+-
+-		tmp = get_wiphy_regdom(wiphy);
+-		ASSERT_RTNL();
+-		wiphy_lock(wiphy);
+-		rcu_assign_pointer(wiphy->regd, regd);
+-		wiphy_unlock(wiphy);
+-		rcu_free_regdom(tmp);
+-	}
+-
+-
+-	driver_request->intersect = treatment == REG_REQ_INTERSECT;
++case REG_REQ_INTERSECT:
++case REG_REQ_ALREADY_SET:
++	/* Do not seed this wiphy's regdom from the global regdom:
++	 * a driver hint carries the radio's own DAT country.
++	 */
++	break;
++}
++
++	}
++
++
++/* Never intersect a driver hint with the global regdom:
++ * regdom_intersect() marks the result with alpha2 "98" and
++ * reset_regdomains() would poison the global regdom permanently.
++ */
++driver_request->intersect = false;
+ 	driver_request->processed = false;
+ 
+ 	/*
+@@ -3863,15 +3863,11 @@
+ 			     struct regulatory_request *driver_request)
+ {
+ 	const struct ieee80211_regdomain *regd;
+-	const struct ieee80211_regdomain *intersected_rd = NULL;
+ 	const struct ieee80211_regdomain *tmp = NULL;
+ 	struct wiphy *request_wiphy;
+ 
+ 	if (is_world_regdom(rd->alpha2))
+ 		return -EINVAL;
+-
+-	if (!regdom_changes(rd->alpha2))
+-		return -EALREADY;
+ 
+ 	if (!is_valid_rd(rd)) {
+ 		pr_err("Invalid regulatory domain detected: %c%c\n",
+@@ -3884,43 +3880,30 @@
+ 	if (!request_wiphy)
+ 		return -ENODEV;
+ 
+-	if (!driver_request->intersect) {
+-		ASSERT_RTNL();
+-		wiphy_lock(request_wiphy);
+-		if (request_wiphy->regd)
+-			tmp = get_wiphy_regdom(request_wiphy);
+-
+-		regd = reg_copy_regd(rd);
+-		if (IS_ERR(regd)) {
+-			wiphy_unlock(request_wiphy);
+-			return PTR_ERR(regd);
+-		}
+-
+-		rcu_assign_pointer(request_wiphy->regd, regd);
+-		rcu_free_regdom(tmp);
++	/*
++	 * Scope the driver hint to this wiphy only, mirroring the OSAL
++	 * "only follow rules from user" policy in mt_osal_cfg80211.c.
++	 * hostapd's USER request remains the single authority for the
++	 * global regdom; the MTK DAT country governs this radio's regd.
++	 * Never call regdom_intersect() (alpha2 "98") or reset_regdomains()
++	 * from a driver hint.
++	 *
++	 * Return -EALREADY so set_regdom() skips the !intersect sanity
++	 * check and leaves the global regdom untouched.
++	 */
++	ASSERT_RTNL();
++	wiphy_lock(request_wiphy);
++	tmp = get_wiphy_regdom(request_wiphy);
++	regd = reg_copy_regd(rd);
++	if (IS_ERR(regd)) {
+ 		wiphy_unlock(request_wiphy);
+-		reset_regdomains(false, rd);
+-		return 0;
+-	}
+-
+-	intersected_rd = regdom_intersect(rd, get_cfg80211_regdom());
+-	if (!intersected_rd)
+-		return -EINVAL;
+-
+-	/*
+-	 * We can trash what CRDA provided now.
+-	 * However if a driver requested this specific regulatory
+-	 * domain we keep it for its private use
+-	 */
+-	tmp = get_wiphy_regdom(request_wiphy);
+-	rcu_assign_pointer(request_wiphy->regd, rd);
++		return PTR_ERR(regd);
++	}
++	rcu_assign_pointer(request_wiphy->regd, regd);
++	wiphy_unlock(request_wiphy);
+ 	rcu_free_regdom(tmp);
+-
+-	rd = NULL;
+-
+-	reset_regdomains(false, intersected_rd);
+-
+-	return 0;
++	reg_check_channels();
++	return -EALREADY;
+ }
+ 
+ static int reg_set_rd_country_ie(const struct ieee80211_regdomain *rd,
+-- 
+2.55.0.windows.3

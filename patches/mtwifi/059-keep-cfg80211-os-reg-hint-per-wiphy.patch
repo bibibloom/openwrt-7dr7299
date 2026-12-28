@@ -1,0 +1,40 @@
+From f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f901 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@local>
+Date: Mon, 28 Dec 2026 10:00:00 +0800
+Subject: [PATCH] 059-keep-cfg80211-os-reg-hint (per-wiphy regdom, no global 98)
+
+V9.3 made CFG80211OS_RegHint() a no-op to work around the "country 98"
+display bug.  That also removed the only driver-side source of per-wiphy
+regulatory domains, so the per-band country display added in V9.4 could
+only fall back to the kernel global regdom.  Worse, the MTK OSAL calls
+regulatory_hint() from mt_cfg80211_sup_band_reinit() as a second,
+independent driver hint source, so a blanket no-op here never fully
+removed driver hints from the kernel.
+
+Keep the vendor hint intact and let the kernel patch
+999-cfg80211-driver-hint-per-wiphy-only.patch scope every driver hint
+to its own wiphy (mirroring the MTK OSAL "only follow rules from user"
+policy in mt_cfg80211_reg_notifier()).  hostapd's USER request is the
+sole authority for the global regdom (real alpha2, never "98"), while
+the driver DAT country (PA/AU) maintains each radio's own regd and
+channel/power capability.
+
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_util.c b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_util.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+@@ -187,6 +187,13 @@ VOID CFG80211OS_RegHint(
+ 		return;
+ 	}
+ 
++	/*
++	 * V9.7: keep the driver hint so cfg80211 maintains a per-wiphy
++	 * regd from the MTK DAT country (PA on 2.4G, AU on 5G).  The
++	 * global "98" intersection is prevented in the kernel by
++	 * 999-cfg80211-driver-hint-per-wiphy-only.patch, mirroring the
++	 * OSAL "only follow rules from user" policy.
++	 */
+ 	/* hints a country IE as a regulatory domain "without" channel/power info. */
+ 	regulatory_hint(pCfg80211_CB->pCfg80211_Wdev->wiphy, (const char *)pCountryIe);
+ }
+-- 
+2.55.0.windows.3
