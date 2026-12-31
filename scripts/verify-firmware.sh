@@ -25,6 +25,10 @@ case "$version" in
     required+=(kmod-fs-btrfs kmod-crypto-blake2b kmod-crypto-xxhash kmod-fs-msdos \
       kmod-nls-cp932 kmod-nls-cp936 kmod-nls-cp950 \
       kmod-lib-raid6 kmod-lib-xor kmod-lib-zlib-inflate kmod-lib-zlib-deflate)
+    # V9.9: luci-app-docker ("Luci for Docker CE") install-time dependency.
+    # kmod-ipt-extra (addrtype/owner/pkttype/quota/cgroup) is a base netfilter
+    # kmod; the LuCI app itself is still installed from the apk feed later.
+    required+=(kmod-ipt-extra)
     forbidden+='|kmod-mt7996e|kmod-mt7992-firmware|kmod-switch-rtl837x|swconfig|opkg[^ ]*|dockerd|docker|docker-compose|luci-app-dockerman'
     # 用户要求移除的插件（依赖类包如 dnsmasq-full / kmod-nft-tproxy / kmod-tun 不在禁用列表）
     forbidden+='|luci-app-passwall|luci-i18n-passwall[^ ]*|xray-core|v2ray-geodata'

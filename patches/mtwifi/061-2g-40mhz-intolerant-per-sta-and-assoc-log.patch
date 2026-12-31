@@ -1,0 +1,47 @@
+From: bibibloom <bibibloom@users.noreply.github.com>
+Subject: [PATCH] mt_wifi: keep 2.4G 40MHz-intolerant per STA + assoc diagnostic log
+
+ap_mgmt_auth: PeerAssocReq sets pAd->CommonCfg.bForty_Mhz_Intolerant = TRUE
+whenever a 2.4G STA advertises Forty_Mhz_Intolerant. That global flag is
+never cleared on this board because the clearing path (action.c
+Handle_BssWidthTriggerEvents -> ap_mlme.c) returns early when
+HT_BSSCoexistence=0, so every later RTMPSetHT() forces BW_20
+(mgmt_ht.c:443) and the whole 2.4G BSS stays 20MHz as soon as one
+intolerant client has associated.
+
+XDR6088 7.6.7.3 only marks the per-entry flag and leaves the global flag
+to the BSS_2040_COEXIST action-frame protection in action.c. Drop the
+global assignment here to match that behaviour.
+
+To collect field evidence, extend the association INFO log with the STA
+MAC and the entry/anySta/global flag values.
+
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -265,11 +265,6 @@
+ 			pEntry->bForty_Mhz_Intolerant = TRUE;
+ 			pAd->MacTab->fAnyStaFortyIntolerant = TRUE;
+ 
+-			/*set bForty_Mhz_Intolerant to TRUE to
+-			ignore the following BSS_2040_COEXIST Management frame
+-			to intercept action frame attacks*/
+-			pAd->CommonCfg.bForty_Mhz_Intolerant = TRUE;
+-
+ 			if (((cfg_ht_bw == HT_BW_40) &&
+ 				WMODE_CAP_2G(wdev->PhyMode)) &&
+ 				((pAd->CommonCfg.bBssCoexEnable == TRUE) &&
+@@ -284,8 +279,12 @@
+ 				UpdateBeaconHandler(pAd, wdev, BCN_REASON(BCN_UPDATE_IE_CHG));
+ 			}
+ 
+-			MTWF_DBG(NULL, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_INFO,
+-				"pEntry set 40MHz Intolerant as 1\n");
++			MTWF_DBG(pAd, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_INFO,
++				"STA Forty_Mhz_Intolerant=1 Sta=%02x:%02x:%02x:%02x:%02x:%02x entry=%d anySta=%d global=%d\n",
++				PRINT_MAC(pEntry->Addr),
++				pEntry->bForty_Mhz_Intolerant,
++				pAd->MacTab->fAnyStaFortyIntolerant,
++				pAd->CommonCfg.bForty_Mhz_Intolerant);
+ #endif /* DOT11N_DRAFT3 */
+ 			Handle_BSS_Width_Trigger_Events(pAd, Channel);
+ 		}

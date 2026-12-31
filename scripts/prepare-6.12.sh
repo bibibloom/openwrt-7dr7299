@@ -260,6 +260,9 @@ sed 's/\r$//' \
 # V9.5 (060): PMF robust action category MSB bypass fix (SAEnguine disclosure
 # 2026-12-12, issue 8) - mask category & 0x7f in PMF_RobustFrameClassify to
 # match APMsgTypeSubst, plus truncated-frame bounds check (upstream 053).
+# V9.9 (061): 2.4G 40MHz-intolerant is kept per-STA (matches XDR6088 7.6.7.3);
+# stop lifting it into CommonCfg.bForty_Mhz_Intolerant, and log STA MAC +
+# entry/anySta/global flags on association for field diagnosis.
 for p in \
   028-fix-stale-tx-power-report.patch \
   029-fix-PeerProbeReqSanity.patch \
@@ -293,7 +296,8 @@ for p in \
   057-fix-rrm-nr-rsp-buf-check-placement.patch \
   058-fix-rrm-sanity-invalid-msglen-return.patch \
   059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
-  060-fix-pmf-robust-category-msb-bypass.patch; do
+  060-fix-pmf-robust-category-msb-bypass.patch \
+  061-2g-40mhz-intolerant-per-sta-and-assoc-log.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
     > "package/mtk/drivers/mt_wifi7/patches/$p"
 done
