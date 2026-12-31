@@ -1,4 +1,4 @@
-name: Build TP-Link 7DR7299 6.12 (V9.7 = per-wiphy driver regdom hint + V9.6 base)
+name: Build TP-Link 7DR7299 6.12 (V9.8 = V9.7 + Docker/Diskman install-time kmods)
 
 on:
   workflow_dispatch:
@@ -252,7 +252,9 @@ jobs:
           # compile, so a dropped config fails in seconds instead of at install.
           for p in kmod-oaf kmod-sched-cake kmod-ipt-ipopt \
                    kmod-nfnetlink-queue kmod-nft-queue kmod-sched-bpf \
-                   kmod-zram zram-swap; do
+                   kmod-zram zram-swap \
+                   kmod-fs-btrfs kmod-crypto-blake2b kmod-crypto-xxhash \
+                   kmod-fs-msdos kmod-nls-cp932 kmod-nls-cp936 kmod-nls-cp950; do
             grep -qx "CONFIG_PACKAGE_$p=y" .config \
               || { echo "FAIL: CONFIG_PACKAGE_$p dropped by defconfig"; exit 1; }
           done
@@ -356,7 +358,7 @@ jobs:
           grep -q 'CONFIG_PACKAGE_kmod-dummy=y' .config
           echo "Verification passed: LAN=${{ inputs.lan_ip || '192.168.6.1' }}, kmod-dummy selected"
 
-      - name: Verify V9.2 FIT, BTF, ftrace, kmod-oaf, SQM + honk kmods
+      - name: Verify V9.8 FIT, BTF, kmod-oaf, SQM, honk + Docker/Diskman kmods
         working-directory: openwrt-6.12
         run: |
           image=$(echo bin/targets/mediatek/filogic/*-tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb)
@@ -364,9 +366,15 @@ jobs:
           # Every vermagic-bound kmod this image must ship (SQM + honk + OAF).
           for p in kmod-oaf kmod-sched-cake kmod-ipt-ipopt \
                    kmod-nfnetlink-queue kmod-nft-queue kmod-sched-bpf \
-                   kmod-zram zram-swap; do
+                   kmod-zram zram-swap \
+                   kmod-fs-btrfs kmod-crypto-blake2b kmod-crypto-xxhash \
+                   kmod-fs-msdos kmod-nls-cp932 kmod-nls-cp936 kmod-nls-cp950; do
             grep -q "^$p - " "$manifest" || { echo "FAIL: $p missing from manifest"; exit 1; }
             grep -qx "CONFIG_PACKAGE_$p=y" .config || { echo "FAIL: CONFIG_PACKAGE_$p not selected"; exit 1; }
+          done
+          # V9.8: hidden transitive deps of kmod-fs-btrfs (Kconfig DEPENDS).
+          for p in kmod-lib-raid6 kmod-lib-xor kmod-lib-zlib-inflate kmod-lib-zlib-deflate; do
+            grep -q "^$p - " "$manifest" || { echo "FAIL: $p missing from manifest"; exit 1; }
           done
           # Userspace plugins must NOT be built in (installed from feeds later).
           for p in luci-app-sqm honk luci-app-honk; do
@@ -386,12 +394,12 @@ jobs:
             "$GITHUB_WORKSPACE/release_files"
 
       # V9.7: releases are OFF by default; only publish when explicitly requested.
-      - name: Publish V9.6 release
+      - name: Publish V9.8 release
         if: ${{ inputs.publish_release == true }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v9.6-${{ github.run_number }}
-          name: "TL-7DR7299 V9.6 (kernel 6.12.118 + 4ee9f964 HNAT hook RCU + 983e81b9 PSE link v2)"
+          tag_name: v9.8-${{ github.run_number }}
+          name: "TL-7DR7299 V9.8 (V9.7 + Docker/Diskman install-time kmods)"
           body: |
             - 内核：Linux 6.12 + MT7992 闭源驱动，FIT kernel compression LZMA，BTF + ftrace 开启
             - 国家码显示修复（V9.4 新增）：libiwinfo nl80211 按 wiphy 查询 regdom（110 补丁）+ wifi-scripts iwinfo.uc 同逻辑覆盖——2.4G/5G 各自显示自己的国家码，不再显示内核 global 冲突交集 "98"。实验证实：per-phy regdom 在任何配置下均正确，global "98" 进入后粘死且 iw reg set 无法恢复（仅重启恢复），per-wiphy 读取彻底绕开该显示层缺陷
@@ -408,5 +416,6 @@ jobs:
             - V9.6 新增 4ee9f964：MediaTek HNAT hook 注册/注销 RCU 保护（WRITE_ONCE/READ_ONCE hook_toggle + synchronize_net()），防止 HNAT 启停时未过 pre-routing hook 的包被错误绑定到 PPE 端口，HNAT 常开下关键稳定性修复
             - V9.6 新增 983e81b9：MediaTek [HIGH] 999-eth-48 v2，调换 mtk_pse_gdm_enable() 与 mtk_poll_mac123_idle() 调用顺序，防止 PSE_OQ 在 MAC link-down 时继续入队导致 XGMAC 无法排空剩余包（MT7988）
             - V9.7 新增内核 regdom 隔离（999-cfg80211-driver-hint-per-wiphy-only + 059-keep-cfg80211-os-reg-hint-per-wiphy）：借鉴 XDR6088 OSAL "only follow rules from user" 策略，驱动 hint 仅更新自身 wiphy->regd，不再触发 regdom_intersect() 产生 global "98"、也不 reset_regdomains() 影响 hostapd USER 请求的 global regdom；恢复 per-band DAT 信道/功率能力（5G 160MHz、2.4G 40MHz）
-            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py + defconfig/manifest 双重断言 + 60 补丁计数 + V9.5/V9.6/V9.7 全量构建树断言（999 + 015 + 110 + iwinfo.uc + 059 + 060 + zram + HNAT 三项 + dropbear CVE + 6.12.118 + 999-cfg80211-driver-hint）均通过
+            - V9.8 新增 Docker + Diskman 安装期内核依赖：内置 kmod-fs-btrfs（含 raid6/xor/zlib/blake2b/xxhash 闭包）、kmod-fs-msdos、kmod-nls-cp932/936/950；docker/dockerd/diskman 等用户态仍从 apk 后装，不烤入固件
+            - 校验：verify-firmware.sh 6.12 + verify-v8-lzma.py + defconfig/manifest 双重断言 + 60 补丁计数 + V9.5/V9.6/V9.7 全量构建树断言（999 + 015 + 110 + iwinfo.uc + 059 + 060 + zram + HNAT 三项 + dropbear CVE + 6.12.118 + 999-cfg80211-driver-hint）+ V9.8 Docker/Diskman kmod 断言均通过
           files: release_files/*
