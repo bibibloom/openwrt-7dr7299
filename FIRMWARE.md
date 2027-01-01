@@ -1,6 +1,6 @@
 # TL-7DR7299 自编译固件说明
 
-面向 TP-Link TL-7DR7299 v1（MT7992 / filogic，aarch64_cortex-a53）的自编译 ImmortalWrt 25.12 固件。底座固定 `chasey-dev/immortalwrt-mt798x-rebase @ dca94685`，闭源 Wi-Fi 驱动 `mt7993_20250613-415824`。
+面向 TP-Link TL-7DR7299 v1（MT7992 / filogic，aarch64_cortex-a53）的自编译 ImmortalWrt 25.12 固件。底座固定 `chasey-dev/immortalwrt-mt798x-rebase @ 5acee194`（25.12-dev-wifi7，内核 6.12.122），闭源 Wi-Fi 驱动 `mt7993_20250613-415824`；本地驱动补丁以 `900-*` 前缀叠加在上游 `001-029` 之后。`rebase-5acee194` 分支为底座升级验证分支，V9.x 历史产物仍对应旧底座 `dca94685`。
 
 ---
 

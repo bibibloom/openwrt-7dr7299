@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-base=dca94685cd73309b9902b1976aab4b2deccf86eb
+base=5acee1941bc8518b119bc12f7b3212df31b2b770
 board_source=1d585dc90248b09ff61358e504edf2a302d3493a
 switch_source=d72da634462e60f63b7391e3bea867bfdae6f4a8
 upstream=https://raw.githubusercontent.com/coolsnowwolf/lede
@@ -56,72 +56,25 @@ else
   grep -q 'fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-with-rootfs' "$soc/image/filogic.mk"
 fi
 
-# V9.6: kernel 6.12.116 -> 6.12.118 (chasey-dev 4a0c682e4825 + 8d054d984a54).
-# The pinned 25.12 base ships 6.12.116; apply the exact upstream bump's
-# refreshed generic/mediatek patches from our local mirror (no runtime network
-# dependency), then remove the three patches upstream 6.12.117 already carries
-# (743-06, 743-07 mt7530 backports per MediaTek 0c76da9e, and the mt7986 timer
-# DTS fix). Everything else in the pinned tree stays byte-identical.
-V96_KMIRROR="$project/patches/6.12/kernel-6.12.118"
-test -d "$V96_KMIRROR/target/linux/generic" \
-  || { echo "FAIL: V9.6 kernel mirror missing"; exit 1; }
-while IFS= read -r rel; do
-  [[ -n "$rel" ]] || continue
-  test -s "$V96_KMIRROR/$rel" \
-    || { echo "FAIL: V9.6 mirror missing $rel"; exit 1; }
-  cp "$V96_KMIRROR/$rel" "$rel"
-done < <(grep -v '^#' "$project/patches/6.12/v96-kernel-6.12.118-sync.txt" | grep -v '^[[:space:]]*$')
-while IFS= read -r rel; do
-  [[ -n "$rel" ]] || continue
-  rm -f "$rel"
-done < <(grep -v '^#' "$project/patches/6.12/v96-kernel-6.12.118-remove.txt" | grep -v '^[[:space:]]*$')
-grep -q '^LINUX_VERSION-6.12 = .118$' target/linux/generic/kernel-6.12 \
-  || { echo "FAIL: kernel version is not 6.12.118"; exit 1; }
-grep -q '^LINUX_KERNEL_HASH-6.12.118 = 08308460320e852ac0745b2be3c7ae1cd81bdad713506ed7d817ba1ec9e1a5a5$' \
+# V10: the pinned 25.12 Wi-Fi 7 base (5acee194) ships kernel 6.12.122 natively,
+# including the 999-backport-03 / 999-pcs-03 / 999-pcs-07 fixes that V9.6 used
+# to carry as local kernel-mirror overrides. Assert the base revision and kernel
+# so a silent upstream drift cannot break the rest of this script.
+grep -q '^LINUX_VERSION-6.12 = .122$' target/linux/generic/kernel-6.12 \
+  || { echo "FAIL: kernel version is not 6.12.122"; exit 1; }
+grep -q '^LINUX_KERNEL_HASH-6.12.122 = 9996dbb27157f37ead16b49d64fef540a5a49e87165aeb129dd088d1dfc18f3a$' \
   target/linux/generic/kernel-6.12 \
-  || { echo "FAIL: 6.12.118 kernel hash drift"; exit 1; }
-# V9.6 (rebase 999-backport-03): Linux 6.12.117 reworked mtk_pcs_lynxi_get_state()
-# to check regmap_read() return values, so the stock 6.14 neg_mode backport hunk
-# no longer matches pcs-mtk-lynxi.c.  Rebased onto the new context (keeps the
-# neg_mode argument so the 999-backport-01..05 phylink neg_mode series still
-# compiles against 6.12.118).
-BAD03="$soc/patches-6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch"
-sed 's/\r$//' "$project/patches/6.12/999-backport-03-v6.14-net-phylink-pass-neg_mode-into-c22-state-decoder.patch" \
-  > "$BAD03"
-grep -q 'phylink_mii_c22_pcs_decode_state(state, neg_mode,' "$BAD03" \
-  || { echo "FAIL: 999-backport-03 rebase missing neg_mode call"; exit 1; }
-grep -q 'bmsr, FIELD_GET(SGMII_LPA, adv)' "$BAD03" \
-  || { echo "FAIL: 999-backport-03 rebase missing 750 workaround bmsr context"; exit 1; }
-# V9.6 (rebase 999-pcs-03): 6.12.117 + 750 workaround reworked
-# mtk_pcs_lynxi_get_state(); the stock 999-pcs-03 hunk no longer matches.
-# Rebased onto the 999-backport-03 context (keeps the if-regmap check, drops
-# the 2500BaseX branch, feeds FIELD_GET(SGMII_BMSR, bm) to the neg_mode
-# decoder; also fixes the upstream state.link -> state->link typo).
-PCS03="$soc/patches-6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch"
-sed 's/\r$//' "$project/patches/6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch" \
-  > "$PCS03"
-grep -q 'unsigned int bm, adv;' "$PCS03" \
-  || { echo "FAIL: 999-pcs-03 rebase missing bmsr-variable drop"; exit 1; }
-grep -q 'FIELD_GET(SGMII_BMSR, bm)' "$PCS03" \
-  || { echo "FAIL: 999-pcs-03 rebase missing FIELD_GET(SGMII_BMSR, bm)"; exit 1; }
-# V9.6 (fix 999-pcs-07): the upstream link_poll patch moves the old
-# get_state() regmap_read error path (state->link = false;) into the new
-# value-typed mtk_pcs_lynxi_update_state(), which fails to compile
-# ("invalid type argument of '->'"). Fix that line to state.link = false;.
-PCS07="$soc/patches-6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch"
-sed 's/\r$//' "$project/patches/6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch" \
-  > "$PCS07"
-grep -Eq '^\+[[:space:]]+state\.link = false;$' "$PCS07" \
-  || { echo "FAIL: 999-pcs-07 fix missing state.link = false;"; exit 1; }
+  || { echo "FAIL: 6.12.122 kernel hash drift"; exit 1; }
 # V9.6 (983e81b9): MediaTek [HIGH] v2 of 999-eth-48 swaps mtk_pse_gdm_enable()
 # and mtk_poll_mac123_idle() so PSE_OQ stops taking new packets while XGMAC
-# drains remaining ones on MAC link-down (MT7988).
+# drains remaining ones on MAC link-down (MT7988). Upstream 5acee194 still
+# ships v1, so keep this override.
 sed 's/\r$//' "$project/patches/6.12/999-eth-48-v2-pse-port-link-983e81b9.patch" \
   > "$soc/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch"
 grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
   "$soc/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch" \
   || { echo "FAIL: 999-eth-48 v2 (983e81b9) not applied"; exit 1; }
-echo "V9.6: kernel 6.12.118 + 999-eth-48 v2 (983e81b9) installed"
+echo "V10: kernel 6.12.122 + 999-eth-48 v2 (983e81b9) installed"
 
 # V9.4: kernel + package source fixes.
 # 1) 999-ppe-46: refuse nft flowtable hw offload while the vendor mtkhnat
@@ -157,26 +110,16 @@ grep -q 'driver_request->intersect = false;' "$GREG" \
 grep -q 'return -EALREADY;' "$GREG" \
   || { echo "FAIL: 999-cfg80211-driver-hint global guard missing"; exit 1; }
 
-# V9.5: two official MediaTek HNAT fixes for the 6.12 mtk_hnat driver source
-# (target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat).
-# Both apply with --fuzz=0 to the pinned base in upstream commit order:
-# 1) 73c90fec: WiFi TID follows DSCP change of bound flow (re-learn WiFi
-#    entry + PPPoE/NAT66/DS-Lite/MAP-E/6RD/464XLAT DSCP updates).
-# 2) 80305a5a: per-PPE foe_bind_bitmap[] for entry_delete_by_mac(), cutting
-#    FT roaming control-plane cleanup from ~11-15ms full-FOE scan to bitmap
-#    iteration (MT7988A, kernel 6.12).
+# V10: the pinned 5acee194 base already contains the two V9.5 MediaTek HNAT
+# fixes (73c90fec DSCP/TID re-learn and 80305a5a FT roaming bind bitmap),
+# verified via `relearn` / `foe_bind_bitmap_set` in the mtk_hnat source.
 HNAT_SRC="target/linux/mediatek/files-6.12"
 test -f "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c" \
   || { echo "FAIL: mtk_hnat driver source missing"; exit 1; }
-sed 's/\r$//' "$project/patches/6.12/hnat-wifi-tid-dscp-73c90fec.patch" \
-  | patch -p1 -d "$HNAT_SRC" --forward --fuzz=0
-sed 's/\r$//' "$project/patches/6.12/hnat-ft-roaming-bind-bitmap-80305a5a.patch" \
-  | patch -p1 -d "$HNAT_SRC" --forward --fuzz=0
 grep -q 'bool relearn;' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c" \
-  || { echo "FAIL: HNAT DSCP/TID fix not applied"; exit 1; }
+  || { echo "FAIL: base HNAT DSCP/TID fix missing"; exit 1; }
 grep -q 'foe_bind_bitmap_set' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c" \
-  || { echo "FAIL: HNAT FT roaming bitmap fix not applied"; exit 1; }
-echo "V9.5: HNAT WiFi DSCP/TID + FT roaming bind bitmap applied"
+  || { echo "FAIL: base HNAT FT roaming bitmap fix missing"; exit 1; }
 
 # V9.6 (4ee9f964): MediaTek HNAT hook register/unregister RCU protection.
 # hook_toggle is switched with WRITE_ONCE/READ_ONCE and synchronize_net() is
@@ -191,21 +134,11 @@ grep -q 'READ_ONCE(hook_toggle)' "$HNAT_SRC/drivers/net/ethernet/mediatek/mtk_hn
   || { echo "FAIL: HNAT hook RCU protection not applied to hnat_nf_hook.c"; exit 1; }
 echo "V9.6: HNAT hook register/unregister RCU protection applied"
 
-# V9.5: dropbear CVE-2026-146431 ECDSA timing side-channel backport (three
-# patches from chasey-dev 6b6cb497, for the pinned dropbear 2025.89).
-# Guard the version so a future upgrade to 2026.95 (which already includes
-# these fixes) can never apply them twice.
-DBP="package/network/services/dropbear/patches"
-grep -q 'PKG_VERSION:=2025.89' package/network/services/dropbear/Makefile \
-  || { echo "FAIL: dropbear version is not 2025.89; review CVE backport"; exit 1; }
-test -d "$DBP" || { echo "FAIL: $DBP missing"; exit 1; }
-for p in 920-bignum-add-m_mp_burn.patch \
-         921-libtomcrypt-avoid-timing-leakage-in-ltc_ecc_mulmod_timing.patch \
-         922-ecdsa-apply-randomisation-to-ecdsa-signing.patch; do
-  sed 's/\r$//' "$project/patches/dropbear/$p" > "$DBP/$p"
-  grep -q '^diff --git' "$DBP/$p" || { echo "FAIL: dropbear patch broken: $p"; exit 1; }
-done
-echo "V9.5: dropbear CVE-2026-146431 ECDSA timing backport installed"
+# V10: the pinned 5acee194 base ships dropbear 2026.95 with the CVE-2026-146431
+# ECDSA timing fixes already included, so the V9.5 920/921/922 backport is
+# retired; assert the version to catch any future downgrade.
+grep -q 'PKG_VERSION:=2026.95' package/network/services/dropbear/Makefile \
+  || { echo "FAIL: dropbear version is not 2026.95; review CVE fixes"; exit 1; }
 
 sed 's/\r$//' "$project/patches/6.12/110-nl80211-get-country-per-wiphy.patch" \
   > package/network/utils/iwinfo/patches/110-nl80211-get-country-per-wiphy.patch
@@ -240,23 +173,22 @@ grep -q 'MTK HNAT is active' "$FW4P/015-7dr7299-firewall4-hnat-guard.patch" \
   || { echo "FAIL: 015 fw4 HNAT guard content broken"; exit 1; }
 echo "V9.4/V9.5 kernel + firewall4 HNAT guards, iwinfo per-wiphy country installed"
 
+# V10: the pinned 5acee194 base ships mt_wifi7 patches 001-029, including
+# 027-fix-stale-tx-power-report.patch (our former local 028), 028-restore-
+# primary-mac-after-profile-override.patch and 029-set-peer-mld-link-bss-index.patch.
+# All local mt_wifi7 patches are installed with a "900-" prefix so they sort
+# after the upstream deck, preserve their relative order, and never collide
+# with upstream numbering. 29 upstream + 34 local = 63 patches.
 # Silence the MT7992 closed driver's "frame len check error" kern.err spam:
 # move the MTK OUI check ahead of the strict DABS length check so non-MTK
 # vendor action frames are dropped silently (see patches/mtwifi/).
 install -d package/mtk/drivers/mt_wifi7/patches
 sed 's/\r$//' \
   "$project/patches/mtwifi/fix-qos-peer-vendor-spec-action-frame-check.patch" \
-  > package/mtk/drivers/mt_wifi7/patches/027-fix-qos-peer-vendor-spec-action-frame-check.patch
+  > package/mtk/drivers/mt_wifi7/patches/900-027-fix-qos-peer-vendor-spec-action-frame-check.patch
 
-# Upstream chasey-dev fixes not present in the pinned 25.12-dev-wifi7 base:
-# - stale cached TX power after firmware reports a power reduction
-# - probe requests dropped when a client puts vendor IEs before the SSID IE
-# V9.2 batch (030-051): security/sanity hardening backported from chasey-dev
-# 25.12 branch (upstream 037-041 + 042-064 subset), each rebased onto
-# mt7993_20250613-415824 (no embedded/ layer, MLO peer table). The whole
-# 51-patch sequence was verified to apply cleanly (fuzz<=2, zero .rej) on a
-# fresh extract of the pinned tarball. Skipped upstream patches overlap our
-# 011/012 OWE fixes or reference code paths that do not exist in this tree.
+# Local security/sanity hardening backported from chasey-dev 25.12 branch
+# onto mt7993_20250613-415824 (no embedded/ layer, MLO peer table).
 # V9.5 (060): PMF robust action category MSB bypass fix (SAEnguine disclosure
 # 2026-12-12, issue 8) - mask category & 0x7f in PMF_RobustFrameClassify to
 # match APMsgTypeSubst, plus truncated-frame bounds check (upstream 053).
@@ -264,7 +196,6 @@ sed 's/\r$//' \
 # stop lifting it into CommonCfg.bForty_Mhz_Intolerant, and log STA MAC +
 # entry/anySta/global flags on association for field diagnosis.
 for p in \
-  028-fix-stale-tx-power-report.patch \
   029-fix-PeerProbeReqSanity.patch \
   030-fix-fortify-warning-3-sta-sanity-memmove-overflo.patch \
   031-fix-rrm-snprintf-read-overflow-adapted-neighbor-.patch \
@@ -299,7 +230,7 @@ for p in \
   060-fix-pmf-robust-category-msb-bypass.patch \
   061-2g-40mhz-intolerant-per-sta-and-assoc-log.patch; do
   sed 's/\r$//' "$project/patches/mtwifi/$p" \
-    > "package/mtk/drivers/mt_wifi7/patches/$p"
+    > "package/mtk/drivers/mt_wifi7/patches/900-$p"
 done
 
 # mtwifi-cfg-ucode: keep the pinned package (v4, mt799x/MLO aware) by default.

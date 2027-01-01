@@ -22,7 +22,7 @@ permissions:
 
 env:
   BASE_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
-  BASE_REV: dca94685cd73309b9902b1976aab4b2deccf86eb
+  BASE_REV: 5acee1941bc8518b119bc12f7b3212df31b2b770
   TZ: Asia/Shanghai
 
 jobs:
@@ -129,10 +129,10 @@ jobs:
             || { echo 'FAIL: 94-7dr7299-hnat.sh missing'; exit 1; }
           grep -q "fastpath='mediatek_hnat'" files/etc/uci-defaults/94-7dr7299-hnat.sh \
             || { echo 'FAIL: HNAT fastpath not configured'; exit 1; }
-          # V9.3: the mt_wifi7 driver patch deck must land complete: 26 base
-          # (pinned tree) + 1 qos (027) + 028/029 + 30 batch (030-059) = 59 patches.
+          # V10: the mt_wifi7 driver patch deck must land complete: 29 base
+          # (5acee194 001-029) + 34 local (900-* prefix) = 63 patches.
           n=$(ls package/mtk/drivers/mt_wifi7/patches/*.patch 2>/dev/null | wc -l)
-          [ "$n" -eq 59 ] || { echo "FAIL: expected 59 mt_wifi7 patches, got $n"; exit 1; }
+          [ "$n" -eq 63 ] || { echo "FAIL: expected 63 mt_wifi7 patches, got $n"; exit 1; }
           for p in 042-fix-pmf-session-teardown-on-auth-adapted-SAQuery.patch \
                    046-fix-gas-request-validation-and-peer-setup-adapte.patch \
                    053-fix-sae-cleanup-placement-and-pmf-auth-api.patch \
@@ -141,11 +141,11 @@ jobs:
                    056-fix-wnm-btm-req-length-check-placement.patch \
                    057-fix-rrm-nr-rsp-buf-check-placement.patch \
                    058-fix-rrm-sanity-invalid-msglen-return.patch \
-                   059-noop-cfg80211-os-reg-hint-country-98-fix.patch; do
-            test -s "package/mtk/drivers/mt_wifi7/patches/$p" \
+                   059-keep-cfg80211-os-reg-hint-per-wiphy.patch; do
+            test -s "package/mtk/drivers/mt_wifi7/patches/900-$p" \
               || { echo "FAIL: mtwifi batch patch missing: $p"; exit 1; }
           done
-          echo "mt_wifi7 patch deck: 59 patches OK (26 base + 33 ours)"
+          echo "mt_wifi7 patch deck: 63 patches OK (29 base + 34 local)"
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
           # Lesson: make defconfig silently drops some explicit =y selections.
