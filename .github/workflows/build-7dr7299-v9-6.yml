@@ -1,9 +1,6 @@
 name: Build TP-Link 7DR7299 6.12 (V9.9 = V9.8 + 2.4G 40MHz-intolerant per-STA + kmod-ipt-extra)
 
 on:
-  push:
-    branches:
-      - rebase-5acee194
   workflow_dispatch:
     inputs:
       lan_ip:
