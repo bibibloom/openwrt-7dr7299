@@ -22,7 +22,7 @@ permissions:
 
 env:
   BASE_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
-  BASE_REV: dca94685cd73309b9902b1976aab4b2deccf86eb
+  BASE_REV: 5acee1941bc8518b119bc12f7b3212df31b2b770
   TZ: Asia/Shanghai
 
 jobs:

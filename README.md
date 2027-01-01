@@ -30,7 +30,7 @@
 ## 自行编译
 
 - **6.6**　Fork 本仓库，在自己的 Actions 页面手动运行 `Build TP-Link 7DR7299 No-Docker (USB Docker Kernel Ready)`。源码来自 [padavanonly 的 6.6 分支](https://github.com/padavanonly/immortalwrt-mt798x-6.6/tree/mt798x-mt799x-6.6-mtwifi)。
-- **6.12**　使用 Ubuntu 或 WSL2 的 Linux 文件系统，把本仓库与 OpenWrt 源码分别存放。进入固定提交的底座源码目录，依次执行下面的命令。 [6.12 Wi‑Fi 7 底座](https://github.com/chasey-dev/immortalwrt-mt798x-rebase/tree/dca94685cd73309b9902b1976aab4b2deccf86eb) · [TL-7DR7299 v1 板级移植](https://github.com/coolsnowwolf/lede/commit/1d585dc90248b09ff61358e504edf2a302d3493a)
+- **6.12**　使用 Ubuntu 或 WSL2 的 Linux 文件系统，把本仓库与 OpenWrt 源码分别存放。进入固定提交的底座源码目录，依次执行下面的命令。 [6.12 Wi‑Fi 7 底座](https://github.com/chasey-dev/immortalwrt-mt798x-rebase/tree/5acee1941bc8518b119bc12f7b3212df31b2b770) · [TL-7DR7299 v1 板级移植](https://github.com/coolsnowwolf/lede/commit/1d585dc90248b09ff61358e504edf2a302d3493a)
 
 ```sh
 # 在两个工作目录的共同父目录执行
@@ -38,7 +38,7 @@ git clone https://github.com/FROZENJJ/openwrt-7dr7299.git firmware-7dr7299
 git init openwrt-6.12
 git -C openwrt-6.12 fetch --depth=1 \
   https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git \
-  dca94685cd73309b9902b1976aab4b2deccf86eb
+  5acee1941bc8518b119bc12f7b3212df31b2b770
 git -C openwrt-6.12 checkout --detach FETCH_HEAD
 cd openwrt-6.12
 bash ../firmware-7dr7299/scripts/diy-part1.sh
