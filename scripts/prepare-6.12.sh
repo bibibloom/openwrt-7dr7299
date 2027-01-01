@@ -249,48 +249,16 @@ if [[ "${CFG_UCODE_UPSTREAM_OVERLAY:-0}" == 1 ]]; then
   test -f "$cfg_dir/files/usr/share/ucode/mtwifi/quick_settings.uc"
   grep -q 'quick_settings' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
 elif [[ "${CFG_UCODE_DAT_FALLBACK:-0}" == 1 ]]; then
-  # Minimal port of the upstream "DAT write failure" fix into v4's own setup():
-  # if merge/commit fails, restore the vifs we took down instead of leaving
-  # the radio configured from a half-written profile. Idempotent.
-  python3 - "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-s = p.read_text()
-old = """\tctx.merge(dat_update.values);
-\tctx.commit();
-\tctx.close();
-\tsystem("sync");
-
-\tif (!cur_vif_inited)
-\t\tdriver.init_main_vif(cur_dev.main_ifname);
-
-\treturn true;
-"""
-new = """\t// Upstream fix: a failed DAT write must not leave the vifs down with a
-\t// half-written profile. Bring them back on the existing DAT and report
-\t// the failure to netifd instead of returning success.
-\tlet saved = ctx.merge(dat_update.values) && ctx.commit();
-\tctx.close();
-\tsystem("sync");
-
-\tif (!saved) {
-\t\tlog.error(`[Main] Could not save wireless profile ${cur_dev.profile_path}; restoring vifs with existing DAT`);
-\t\tfor (let vif in vifs) driver.ifup(vif);
-\t}
-
-\tif (!cur_vif_inited)
-\t\tdriver.init_main_vif(cur_dev.main_ifname);
-
-\treturn saved;
-"""
-if new in s:
-    pass
-elif old not in s:
-    raise SystemExit("v4 config.uc DAT commit block not found - refusing to patch")
-else:
-    p.write_text(s.replace(old, new, 1))
-PY
-  grep -q 'Could not save wireless profile' "$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
+  # V10: 5acee194 ships the upstream "DAT write failure" fix in v4's own
+  # config.uc (let saved = ctx.merge(...) && ctx.commit(); ... return false).
+  # The old V9 local backport must not be applied on top of it; assert the
+  # upstream fix is present instead.
+  uc="$cfg_dir/files/usr/share/ucode/mtwifi/config.uc"
+  grep -q 'let saved = ctx.merge(dat_update.values) && ctx.commit();' "$uc" \
+    || { echo "FAIL: upstream DAT commit fix missing from $uc"; exit 1; }
+  grep -q 'Could not save wireless profile' "$uc" \
+    || { echo "FAIL: upstream DAT error log missing from $uc"; exit 1; }
+  echo "V10: mtwifi-cfg-ucode upstream DAT write-failure fix already present"
 else
   echo "Keeping pinned mtwifi-cfg-ucode v4 (known-good WiFi scripts)"
 fi
