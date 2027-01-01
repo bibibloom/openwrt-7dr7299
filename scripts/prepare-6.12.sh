@@ -173,6 +173,94 @@ grep -q 'MTK HNAT is active' "$FW4P/015-7dr7299-firewall4-hnat-guard.patch" \
   || { echo "FAIL: 015 fw4 HNAT guard content broken"; exit 1; }
 echo "V9.4/V9.5 kernel + firewall4 HNAT guards, iwinfo per-wiphy country installed"
 
+# V9.10: luci-base features-probe retry.  When luci.getFeatures fails (e.g.
+# rpcd busy right after a wifi reload), the empty {} used to be cached in
+# sessionStorage for the whole browser session; subsequent loads treated {}
+# as valid and never re-probed, so hasSystemFeature('hostapd','11be') stayed
+# false forever and the wireless page rendered blank mode/width dropdowns
+# (7DR7299 incident 2027-01-01).  Fix three things at once:
+#   1. an empty cached features object is invalid -> force a re-probe,
+#   2. probe failure / empty result is NOT written back to sessionStorage,
+#   3. hasSystemFeature() guards against a null sysFeatures.
+# Anchors match the unminified immortalwrt/luci openwrt-25.12 feed source;
+# idempotent via the '7dr7299 features-retry' marker.  No kernel patches,
+# mt_wifi7 patch deck count unchanged.
+LJ="feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js"
+test -f "$LJ" || { echo "FAIL: $LJ missing (luci feed not installed?)"; exit 1; }
+grep -q '7dr7299 features-retry' "$LJ" \
+  || python3 - "$LJ" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+a = """		probeSystemFeatures() {
+			if (sysFeatures == null)
+				sysFeatures = Session.getLocalData('features');
+
+			if (!this.isObject(sysFeatures)) {
+				sysFeatures = classes.rpc.declare({
+					object: 'luci',
+					method: 'getFeatures',
+					expect: { '': {} }
+				})().then(features => {
+					Session.setLocalData('features', features);
+					sysFeatures = features;
+
+					return features;
+				});
+			}
+
+			return Promise.resolve(sysFeatures);
+		},"""
+b = """		probeSystemFeatures() {
+			if (sysFeatures == null)
+				sysFeatures = Session.getLocalData('features');
+
+			/* 7dr7299 features-retry (V9.10): empty cached {} is invalid */
+			if (this.isObject(sysFeatures) && !Object.keys(sysFeatures).length)
+				sysFeatures = null;
+
+			if (!this.isObject(sysFeatures)) {
+				sysFeatures = classes.rpc.declare({
+					object: 'luci',
+					method: 'getFeatures',
+					expect: { '': {} }
+				})().then(features => {
+					if (this.isObject(features) && Object.keys(features).length) {
+						Session.setLocalData('features', features);
+						sysFeatures = features;
+					}
+					else
+						sysFeatures = null;
+
+					return sysFeatures || {};
+				}, () => {
+					sysFeatures = null;
+					return {};
+				});
+			}
+
+			return Promise.resolve(sysFeatures);
+		},"""
+c = "hasSystemFeature() {\n\t\t\tconst ft = sysFeatures[arguments[0]];"
+d = "hasSystemFeature() {\n\t\t\tconst ft = sysFeatures ? sysFeatures[arguments[0]] : null;"
+if a not in s or c not in s:
+    print('FAIL: luci.js anchors missing (feed drift? re-review patch)')
+    sys.exit(1)
+s = s.replace(a, b, 1).replace(c, d, 1)
+open(p, 'w', encoding='utf-8', newline='').write(s)
+print('luci.js features-retry patch applied')
+PY
+grep -q '7dr7299 features-retry' "$LJ" \
+  || { echo "FAIL: luci.js features-retry patch not applied"; exit 1; }
+grep -q 'sysFeatures ? sysFeatures\[' "$LJ" \
+  || { echo "FAIL: luci.js hasSystemFeature guard missing"; exit 1; }
+grep -c '7dr7299 features-retry' "$LJ" | grep -qx '1' \
+  || { echo "FAIL: luci.js features-retry marker duplicated (not idempotent)"; exit 1; }
+if command -v node >/dev/null 2>&1; then
+  node --check "$LJ" || { echo "FAIL: patched luci.js syntax error"; exit 1; }
+fi
+echo "V9.10: luci-base features-probe retry patch applied"
+
 # V10: the pinned 5acee194 base ships mt_wifi7 patches 001-029, including
 # 027-fix-stale-tx-power-report.patch (our former local 028), 028-restore-
 # primary-mac-after-profile-override.patch and 029-set-peer-mld-link-bss-index.patch.

@@ -1,6 +1,6 @@
 # TL-7DR7299 自编译固件说明
 
-面向 TP-Link TL-7DR7299 v1（MT7992 / filogic，aarch64_cortex-a53）的自编译 ImmortalWrt 25.12 固件。底座固定 `chasey-dev/immortalwrt-mt798x-rebase @ 5acee194`（25.12-dev-wifi7，内核 6.12.122），闭源 Wi-Fi 驱动 `mt7993_20250613-415824`；本地驱动补丁以 `900-*` 前缀叠加在上游 `001-029` 之后。`rebase-5acee194` 分支为底座升级验证分支，V9.x 历史产物仍对应旧底座 `dca94685`。
+面向 TP-Link TL-7DR7299 v1（MT7992 / filogic，aarch64_cortex-a53）的自编译 ImmortalWrt 25.12 固件。底座固定 `chasey-dev/immortalwrt-mt798x-rebase @ 5acee194`（25.12-dev-wifi7，内核 6.12.122），闭源 Wi-Fi 驱动 `mt7993_20250613-415824`；本地驱动补丁以 `900-*` 前缀叠加在上游 `001-029` 之后（共 63 个）。V9.10 起基于该底座构建；V9.x 早期产物仍对应旧底座 `dca94685`。
 
 ---
 
@@ -39,6 +39,19 @@
 - `appfilter` / `luci-app-oaf` 仍为附件 apk，不装则 HNAT 全速。
 - 不整目录替换 cfg-ucode 到上游 v3（会降级成 3-r1，破坏 Wi-Fi）。
 - 不强塞 quick settings 不重载修复（v3 代码路径，v4 无对应机制且 v4 本身不做整卡 reload）。
+
+---
+
+## 2d. V9.10 变更（2027-01-01，仅 LuCI 兜底补丁，无内核补丁）
+
+- **背景**：2027-01-01 无线页「模式/通道宽度」空白事故定案——`luci.getFeatures` 探测失败（保存无线触发 wifi reload 后 rpcd 忙碌瞬间）时，空对象 `{}` 被写进浏览器 `sessionStorage` 且后续页面把 `{}` 当有效数据永不重探 → 整个会话 `hasSystemFeature('hostapd','11be')` 恒 false → EHT 配置渲染空白。另有浏览器 HTTP 缓存旧版 `wireless.js`（94908B / 新版 134300B，`?v=` 版本参数相同）导致下拉缺 BE 选项，需在浏览器侧清一次缓存。
+- **修法**：`scripts/prepare-6.12.sh` 对 `feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js`（未压缩的 `immortalwrt/luci openwrt-25.12` 源）做锚点补丁，标记 `7dr7299 features-retry`，幂等：
+  1. 缓存中的空 features 视为无效 → 强制重探；
+  2. 探测失败/返回空 **不写缓存**，下次页面加载自动重试；
+  3. `hasSystemFeature()` 对 null `sysFeatures` 加守卫。
+- **校验**：补丁后 `node --check` 通过；锚点缺失时 prepare 显式 FAIL（防 feed 漂移）；`build-7dr7299-v9-10.yml` 在编译前断言补丁已落地。无内核补丁，mt_wifi7 63 个补丁 deck 不变。
+- **发布策略**：V9.10 仅产出 GitHub Actions Artifact（`7dr7299-v9.10-firmware`），**不创建 Release 或 tag**。
+- **候选项（未纳入）**：`luci-proto-wireguard`（控制台有 `wireguard.js 404`，因当前未使用 WireGuard 暂不加）；手机 Wi-Fi 随机 MAC 导致设备名显示 IPv6 属终端侧设置，与固件无关。
 
 ---
 
