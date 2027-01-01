@@ -181,10 +181,10 @@ jobs:
             || { echo 'FAIL: iwinfo.uc per-wiphy overlay broken'; exit 1; }
           # 5) 059 keeps the vendor driver hint for per-wiphy regdom; the
           #    global "98" intersection is blocked in the kernel instead.
-          test -s package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+          test -s package/mtk/drivers/mt_wifi7/patches/900-059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
             || { echo 'FAIL: 059 keep-hint patch missing from build tree'; exit 1; }
           grep -q 'regulatory_hint(pCfg80211_CB->pCfg80211_Wdev->wiphy' \
-            package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+            package/mtk/drivers/mt_wifi7/patches/900-059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
             || { echo 'FAIL: 059 keep-hint content broken'; exit 1; }
           # 5b) V9.7 kernel regdom split: driver hints are per-wiphy only.
           test -s target/linux/generic/hack-6.12/999-cfg80211-driver-hint-per-wiphy-only.patch \
@@ -218,21 +218,15 @@ jobs:
             || { echo 'FAIL: HNAT WiFi DSCP/TID fix not applied'; exit 1; }
           grep -q 'foe_bind_bitmap_set' target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c \
             || { echo 'FAIL: HNAT FT roaming bind bitmap fix not applied'; exit 1; }
-          # 9) V9.5 dropbear CVE-2026-146431 ECDSA timing backport (2025.89).
-          grep -q 'PKG_VERSION:=2025.89' package/network/services/dropbear/Makefile \
-            || { echo 'FAIL: dropbear version drift; review CVE backport'; exit 1; }
-          for p in 920-bignum-add-m_mp_burn.patch \
-                   921-libtomcrypt-avoid-timing-leakage-in-ltc_ecc_mulmod_timing.patch \
-                   922-ecdsa-apply-randomisation-to-ecdsa-signing.patch; do
-            test -s "package/network/services/dropbear/patches/$p" \
-              || { echo "FAIL: dropbear CVE patch missing: $p"; exit 1; }
-          done
+          # 9) V10: base ships dropbear 2026.95 with CVE-2026-146431 fixed.
+          grep -q 'PKG_VERSION:=2026.95' package/network/services/dropbear/Makefile \
+            || { echo 'FAIL: dropbear version is not 2026.95'; exit 1; }
           # V9.6: kernel 6.12.118 bump + MediaTek 4ee9f964 / 983e81b9.
-          grep -qx 'LINUX_VERSION-6.12 = .118' target/linux/generic/kernel-6.12 \
-            || { echo 'FAIL: kernel version is not 6.12.118'; exit 1; }
-          grep -qx 'LINUX_KERNEL_HASH-6.12.118 = 08308460320e852ac0745b2be3c7ae1cd81bdad713506ed7d817ba1ec9e1a5a5' \
+          grep -qx 'LINUX_VERSION-6.12 = .122' target/linux/generic/kernel-6.12 \
+            || { echo 'FAIL: kernel version is not 6.12.122'; exit 1; }
+          grep -qx 'LINUX_KERNEL_HASH-6.12.122 = 9996dbb27157f37ead16b49d64fef540a5a49e87165aeb129dd088d1dfc18f3a' \
             target/linux/generic/kernel-6.12 \
-            || { echo 'FAIL: 6.12.118 kernel hash drift'; exit 1; }
+            || { echo 'FAIL: 6.12.122 kernel hash drift'; exit 1; }
           for gone in target/linux/generic/backport-6.12/743-06-v7.3-net-dsa-mt7530-check-bus_read-error-in-core_rmw.patch \
                       target/linux/generic/backport-6.12/743-07-v7.3-net-dsa-mt7530-check-CORE_PLL_GROUP4-access.patch \
                       target/linux/mediatek/patches-6.12/197-arm64-dts-mediatek-mt7986-correct-timer-frequency.patch \
@@ -245,9 +239,9 @@ jobs:
           grep -q 'FIELD_GET(SGMII_BMSR, bm)' \
             target/linux/mediatek/patches-6.12/999-pcs-03-mtk-lynxi-add-autoneg-off.patch \
             || { echo 'FAIL: 999-pcs-03 not rebased onto 6.12.118 pcs-mtk-lynxi.c'; exit 1; }
-          grep -Eq '^\+[[:space:]]+state\.link = false;$' \
+          grep -Eq '^\+[[:space:]]+state->link = false;$' \
             target/linux/mediatek/patches-6.12/999-pcs-07-mtk-lynxi-add-link_poll-mechanism.patch \
-            || { echo 'FAIL: 999-pcs-07 state.link compile fix missing'; exit 1; }
+            || { echo 'FAIL: 999-pcs-07 state->link fix missing'; exit 1; }
           grep -q '^v2: Swap the call order of mtk_pse_gdm_enable()' \
             target/linux/mediatek/patches-6.12/999-eth-48-mtk_eth_soc-add-PSE-port-link-handling-for-MAC-ports.patch \
             || { echo 'FAIL: 983e81b9 (999-eth-48 v2) missing'; exit 1; }
@@ -257,7 +251,7 @@ jobs:
           grep -q 'READ_ONCE(hook_toggle)' \
             target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c \
             || { echo 'FAIL: 4ee9f964 hnat_nf_hook.c hook RCU protection missing'; exit 1; }
-          echo 'V9.6 kernel 6.12.118 + 4ee9f964 + 983e81b9 verified in build tree'
+          echo 'V10 kernel 6.12.122 + 4ee9f964 + 983e81b9 verified in build tree'
           echo 'V9.5 patches in build tree: 999-ppe-46 + 015 + iwinfo-110 + iwinfo.uc + 059 + 060 + zram + HNAT(DSCP/TID,FT-roaming) + dropbear-CVE + V9.6(6.12.118,4ee9f964,983e81b9)'
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig

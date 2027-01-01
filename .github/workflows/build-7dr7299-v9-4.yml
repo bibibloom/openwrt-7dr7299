@@ -176,7 +176,7 @@ jobs:
             || { echo 'FAIL: iwinfo.uc per-wiphy overlay broken'; exit 1; }
           # 5) 059 no-op driver hint MUST stay (V9.3 behavior; validated live:
           #    per-phy regdom updates still work with 059 in place).
-          test -s package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+          test -s package/mtk/drivers/mt_wifi7/patches/900-059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
             || { echo 'FAIL: 059 no-op hint patch must be retained in V9.4'; exit 1; }
           echo 'V9.4 patches in build tree: 999-ppe-46 + 015 fw4 guard + iwinfo-110 + iwinfo.uc overlay + 059 retained'
           echo "== stage 5/5: make defconfig =="

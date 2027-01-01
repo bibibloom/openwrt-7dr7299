@@ -177,7 +177,7 @@ jobs:
             || { echo 'FAIL: iwinfo.uc per-wiphy overlay broken'; exit 1; }
           # 5) 059 no-op driver hint MUST stay (V9.3 behavior; validated live:
           #    per-phy regdom updates still work with 059 in place).
-          test -s package/mtk/drivers/mt_wifi7/patches/059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
+          test -s package/mtk/drivers/mt_wifi7/patches/900-059-keep-cfg80211-os-reg-hint-per-wiphy.patch \
             || { echo 'FAIL: 059 no-op hint patch must be retained in V9.5'; exit 1; }
           # 6) 060 PMF robust category MSB bypass fix (SAEnguine issue 8).
           test -s package/mtk/drivers/mt_wifi7/patches/900-060-fix-pmf-robust-category-msb-bypass.patch \
@@ -195,15 +195,9 @@ jobs:
             || { echo 'FAIL: HNAT WiFi DSCP/TID fix not applied'; exit 1; }
           grep -q 'foe_bind_bitmap_set' target/linux/mediatek/files-6.12/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c \
             || { echo 'FAIL: HNAT FT roaming bind bitmap fix not applied'; exit 1; }
-          # 9) V9.5 dropbear CVE-2026-146431 ECDSA timing backport (2025.89).
-          grep -q 'PKG_VERSION:=2025.89' package/network/services/dropbear/Makefile \
-            || { echo 'FAIL: dropbear version drift; review CVE backport'; exit 1; }
-          for p in 920-bignum-add-m_mp_burn.patch \
-                   921-libtomcrypt-avoid-timing-leakage-in-ltc_ecc_mulmod_timing.patch \
-                   922-ecdsa-apply-randomisation-to-ecdsa-signing.patch; do
-            test -s "package/network/services/dropbear/patches/$p" \
-              || { echo "FAIL: dropbear CVE patch missing: $p"; exit 1; }
-          done
+          # 9) V10: base ships dropbear 2026.95 with CVE-2026-146431 fixed.
+          grep -q 'PKG_VERSION:=2026.95' package/network/services/dropbear/Makefile \
+            || { echo 'FAIL: dropbear version is not 2026.95'; exit 1; }
           echo 'V9.5 patches in build tree: 999-ppe-46 + 015 + iwinfo-110 + iwinfo.uc + 059 + 060 + zram + HNAT(DSCP/TID,FT-roaming) + dropbear-CVE'
           echo "== stage 5/5: make defconfig =="
           timeout 600 make defconfig
