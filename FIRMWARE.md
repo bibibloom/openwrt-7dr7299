@@ -55,6 +55,16 @@
 
 ---
 
+## 2e. V9.11 变更（2027-01-02，对比版：TP-Link 原厂 MT7992 芯片固件 blob）
+
+- **目的**：对比试验版。唯一变更 = MT7992 芯片侧 MCU 固件从 SDK blob（415824 tarball 配套）切换为 **TP-Link TL-7DR7299 V1.0 原厂固件提取的 20260316 blob**（`WIFI_RAM_CODE_MT7992_1_1` / `PATCH_MCU` / `WACPU` / `PHY_RAM_CODE`）。**闭源驱动 kmod 仍为 `2025.06.13~415824`，内核、LuCI（含 V9.10 features-retry 补丁）、63 个 mt_wifi7 补丁全部不变**。
+- **机制**：5acee194 底座引入 `CONFIG_MTK_HWIFI_MT7992_FIRMWARE_*` choice（仅当 `MTK_WIFI7_SKU_TYPE` 为 BE7200/BE5040 且 `FW_LOG_TYPE=string_log`、非 CASAN 时可见；本板目标 defconfig 已是 `BE7200`）。overlay `configs/7dr7299-v9.11.config` 选 `FIRMWARE_20260316=y`，blob 路径 `package/mtk/drivers/mt_hwifi/files/firmware/mt7992/BE7200/20260316/`。`SKU_TYPE` 对 BE7200 无其他 make 时副作用（特殊分支仅 BE13000_255/BE5040/BE6500/BE3600SDB）。
+- **工作流**：`build-7dr7299-v9-11.yml`（仅产出 artifact `7dr7299-v9.11-firmware`，不创建 Release/tag），defconfig 后断言 `FIRMWARE_VERSION="20260316"` 已解析、SDK 选项已退出、blob 文件在树。
+- **回退**：无线表现如劣化（信号/速率/兼容性），直接刷回 V9.10（`v9.10-firmware` artifact）即可；配置可保留（仅芯片固件差异，配置格式无变化）。
+- **其他候选**（同 choice，如需对比再加）：`20260306` / `20260728`（mtk-openwrt-feeds）、`20261209`（softmac_mt76）。
+
+---
+
 ## 3. 刷机
 
 1. 进入 LuCI → 系统 → 备份/升级；**先备份当前配置**。
