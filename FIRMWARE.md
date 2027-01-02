@@ -65,6 +65,13 @@
 
 ---
 
+## 2f. V9.12 变更（2027-01-02，对比版：softmac_mt76 20261209 芯片固件 blob）
+
+- **目的**：对比试验版第二弹。唯一变更 = MT7992 芯片 MCU 固件切换为 **`mediatek/softmac_mt76` 树 20261209 blob**。驱动 kmod 仍为 `2025.06.13~415824`，内核、LuCI、补丁 deck 与 V9.10 完全一致。机制、断言、回退方式同 2e（overlay `configs/7dr7299-v9.12.config`，工作流 `build-7dr7299-v9-12.yml`，artifact `7dr7299-v9.12-firmware`，不建 Release/tag）。
+- **注意**：softmac_mt76 是 MediaTek 官方的开源 mt76（mac80211 softmac）驱动树，其固件 bin 通常与 mt76 驱动配套发布；此处仅借其**芯片 MCU 固件 blob** 配闭源 mt_wifi7 驱动跑——chasey-dev 底座在 Kconfig 里显式提供该选项，但这条组合路线的实测数据较少，属三个候选里最激进的一档。若出现无法建链/性能异常，刷回 V9.10 即可。
+
+---
+
 ## 3. 刷机
 
 1. 进入 LuCI → 系统 → 备份/升级；**先备份当前配置**。
